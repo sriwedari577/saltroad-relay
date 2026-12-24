@@ -15,7 +15,7 @@ export function createNpcs(seed = 7) {
     NPC_NAMES[vi].forEach((name, ni) => {
       const a = rng() * Math.PI * 2, r = 40 + rng() * 120;
       npcs.push({
-        name, village: vi, recipient: ni === 0,
+        name, village: vi, recipient: ni === 0 && vi >= 1 && vi <= 7,
         x: v.x + Math.cos(a) * r, y: v.y + Math.sin(a) * r,
         tx: v.x, ty: v.y, wait: rng() * 3, face: rng() * Math.PI * 2,
         coat: COATS[(vi * 3 + ni) % COATS.length],

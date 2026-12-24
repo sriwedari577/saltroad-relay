@@ -2,7 +2,7 @@
 // on how dry its seal stayed. Pure state machine — the selftest drives
 // it to both the win and the lose transition without a browser.
 
-import { LETTER_COUNT, DEADLINE, DELIVERY_SHELLS, gradeFor, deliveryScore } from './config.js';
+import { LETTER_COUNT, DEADLINE, DELIVERY_SHELLS, gradeFor, deliveryScore, HULL_PENALTY } from './config.js';
 import { VILLAGES, ROUTE, NPC_NAMES } from './world-data.js';
 import { clamp } from './random.js';
 
@@ -54,13 +54,17 @@ export function deliverLetter(quest) {
   };
 }
 
-// Win bonus: seconds left on the tide clock, paid once at the bell.
-export function winBonus(t) {
-  return Math.max(0, Math.round((DEADLINE - t) * 25));
+// Win bonus: seconds left on the tide clock, minus hull damage.
+// Beating the bell with a wrecked cart pays for the wreck: repairing
+// or trimming down in gusts/channels is a score decision, not cosmetic.
+export function winBonus(t, hull = 100, wearTotal = null) {
+  const damage = wearTotal === null ? Math.max(0, 100 - hull) : wearTotal;
+  return Math.round(Math.max(0, DEADLINE - t) * 25 - damage * HULL_PENALTY);
 }
 
 // The tide bell decides. Returns 'win' | 'lose' | null.
 export function checkEnd(quest, t) {
+  if (t >= DEADLINE && !quest.done) { quest.failed = true; return 'lose'; }
   if (quest.done) return 'win';
   if (t >= DEADLINE) { quest.failed = true; return 'lose'; }
   return null;

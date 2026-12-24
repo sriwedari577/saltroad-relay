@@ -14,14 +14,14 @@ export const SPRINT_MULT = 1.5;         // Shift, drains stamina
 export const CART_BASE = 264;           // sail-cart hull speed before wind
 export const WIND_DOWN = 1.45;          // wind factor, heading with the wind
 export const WIND_UP = 0.36;            // wind factor, heading into the wind
-export const DEADLINE = 125;            // seconds until the tide bell (lose)
+export const DEADLINE = 185;            // seconds until the tide bell (lose)
 export const LETTER_COUNT = 7;
 export const VILLAGE_COUNT = 9;
 export const LANDMARK_COUNT = 12;
 export const BEACON_COUNT = 6;
 
 export const CAPTION =
-  'FULL SAIL DOWNWIND = 3.2x WALKING SPEED · INTO THE WIND 0.8x — WALK THE CAUSEWAY';
+  'FULL TRIM, DRY SALT, SOUND HULL: DOWNWIND 3.2x WALKING · UPWIND 0.8x — WALK THE CAUSEWAY';
 export const SPEC_STRIP =
   '9 villages · 7 storm letters · 12 landmarks · 1 rising tide';
 
@@ -47,7 +47,8 @@ export const DELIVERY_SHELLS = 8;
 export const BEACON_SHELLS = 5;
 export const PICKUP_SHELLS = 2;
 export const WET_RATE_FOOT = 6;   // letter condition lost per second wading
-export const WET_RATE_CART = 1.5; // letter condition lost per second afloat
+export const WET_RATE_CART = 3.5;
+export const HULL_PENALTY = 25; // score points per hull point lost at finish // letter condition lost per second afloat
 
 // Wind factor for a heading: alignment 1 = running with the wind,
 // -1 = beating straight into it. Smooth curve, exact at both ends.
@@ -73,13 +74,14 @@ export function footSpeed(terrainKey, flooded, sprinting) {
 
 export function cartSpeed(terrainKey, flooded, alignment, trim, hull, gust) {
   const ground = flooded ? FLOOD_CART : TERRAIN[terrainKey].cart;
-  const hullFactor = hull <= 0 ? 0.5 : 0.75 + 0.25 * (hull / 100);
+  const hullFactor = hull <= 0 ? 0.35 : 0.5 + 0.5 * (hull / 100); // damage slows you
   const gustFactor = 1 + 0.18 * Math.max(0, gust || 0);
   return CART_BASE * windFactor(alignment) * trimFactor(trim) *
     ground * hullFactor * gustFactor;
 }
 
 export function gradeFor(condition) {
+  condition = Math.round(condition); // display/score/grade agree
   if (condition >= 92) return 'S';
   if (condition >= 78) return 'A';
   if (condition >= 58) return 'B';

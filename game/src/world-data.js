@@ -112,17 +112,17 @@ export const PICKUPS = (() => {
   return out;
 })();
 
-// Terrain zone labels painted on the pan. Every point was checked
-// against terrainAt() so the label always names the ground it sits on.
+// Terrain zone labels painted on the pan. Selftest asserts every label
+// point's terrainAt() matches the ground the label names.
 export const ZONE_LABELS = [
   [3000, 4400, 'DRY SALT — FULL SPEED'],
   [3600, 3200, 'SHALLOW CHANNEL — WADE SLOW'],
   [6200, 3200, 'SHALLOW CHANNEL'],
-  [6100, 3100, 'CHANNEL — HULL GRINDS'],
+  [6150, 3100, 'CHANNEL — HULL GRINDS'],
   [7050, 3600, 'MUDFLAT — CART GLIDES'],
   [4500, 2700, 'MUDFLAT — BOOTS SINK'],
   [8000, 3200, 'MUDFLAT'],
-  [1200, 4200, 'CAUSEWAY PLANKS — FAST ON FOOT'],
+  [1400, 4200, 'CAUSEWAY PLANKS — FAST ON FOOT'],
   [5200, 4200, 'DRY SALT'],
   [1500, 2600, 'MUDFLAT'],
   [8500, 1800, 'MUDFLAT'],

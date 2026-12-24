@@ -35,7 +35,7 @@ const shotName = params.get('shot');
 
 const BEST_KEY = 'saltroad-relay-best';
 let best = 0;
-try { best = Number(localStorage.getItem(BEST_KEY) || 0); } catch { best = 0; }
+try { best = Math.max(0, Math.floor(Number(localStorage.getItem(BEST_KEY)) || 0)); } catch { best = 0; }
 
 function freshState() {
   const home = VILLAGES[0];
@@ -154,7 +154,7 @@ function interact() {
     toast('Stepped off the sail-cart');
     return;
   }
-  if (dist(p.x, p.y, S.cart.x, S.cart.y) < BOARD_RANGE + 40) {
+  if (dist(p.x, p.y, S.cart.x, S.cart.y) < BOARD_RANGE) {
     p.aboard = true;
     audio.sailFlap();
     toast('⛵ Aboard — A/D steer, W/S trim sail, E step off');
@@ -180,15 +180,17 @@ function handleAction(action) {
     case 'restart': restart(); break;
     case 'mute': toast(audio.setMuted(!audio.isMuted()) ? '♪ Sound muted' : '♪ Sound on'); break;
     case 'eat': {
+      if (S.mapOpen || S.helpOpen || S.paused) break;
       const r = eatFood(S.wallet, S.player);
       toast(r.why); if (r.ok) audio.coin();
       break;
     }
     case 'buy-food': case 'repair': {
+      if (S.mapOpen || S.helpOpen || S.paused) break;
       const near = nearestVillage(S.player.x, S.player.y);
       if (near.distance >= 300) { toast(`Market is at ${near.name} — ride there first`); break; }
-      const r = action === 'buy-food' ? buyFood(S.wallet) : repairCart(S.wallet, S.cart);
-      toast(r.why); if (r.ok) audio.coin();
+      const r = action === 'repair' && S.quest.done ? { ok: false, why: 'Relay complete — no more repairs' } : action === 'buy-food' ? buyFood(S.wallet) : repairCart(S.wallet, S.cart);
+      toast(r.why); if (r.ok) { audio.coin(); if (action === 'repair') S.t += 3; } // repair stop costs 3s, same as sim
       break;
     }
     default: break;
@@ -199,15 +201,15 @@ function handleClick(rawClick) {
   // Undo poster-frame inset so clicks map to scene coordinates.
   const click = { x: (rawClick.x - 64) / 0.9, y: (rawClick.y - 36) / 0.9 };
   if (S.mode === 'title') { startRun(); return; }
-  if (S.mode !== 'play' || S.mapOpen || S.helpOpen) return;
+  if (S.mode !== 'play' || S.mapOpen || S.helpOpen || S.paused) return;
   if (click.x < 272 || click.x > 1008 || click.y < 68 || click.y > 640) return;
   const wx = s2wx(S.cam, click.x), wy = s2wy(S.cam, click.y);
   const target = currentTarget(S.quest);
   const nearTarget = target &&
     dist(wx, wy, target.village.x, target.village.y) < 260 &&
-    dist(S.player.x, S.player.y, target.village.x, target.village.y) < 420;
+    dist(S.player.x, S.player.y, target.village.x, target.village.y) < 330;
   const nearNpc = S.npcs.some((n) =>
-    dist(wx, wy, n.x, n.y) < 90 && dist(S.player.x, S.player.y, n.x, n.y) < 200);
+    dist(wx, wy, n.x, n.y) < 90 && dist(S.player.x, S.player.y, n.x, n.y) < 120);
   if (nearTarget || nearNpc) { interact(); return; }
   S.marker = { x: clamp(wx, 60, 8940), y: clamp(wy, 60, 5940) };
   toast('⚑ Route mark set — shown on minimap');
@@ -246,6 +248,15 @@ function stepWorld(dt) {
     }
   } else {
     const { terrain, flooded, sprinting } = stepPlayer(S.player, held, S.tideLevel, dt);
+    // Tow: on foot near the cart, it trails behind you on its rope, so
+    // walking a causeway never strands the sail-cart at the last village.
+    if (dist(S.player.x, S.player.y, S.cart.x, S.cart.y) < 170) {
+      const tx = S.player.x - Math.cos(S.player.face) * 78;
+      const ty = S.player.y - Math.sin(S.player.face) * 78;
+      S.cart.x += (tx - S.cart.x) * Math.min(1, dt * 3.2);
+      S.cart.y += (ty - S.cart.y) * Math.min(1, dt * 3.2);
+      S.cart.angle = S.player.face; S.cart.speed = 0;
+    }
     if (terrain === 'channel') soakLetter(S.quest, WET_RATE_FOOT, dt);
     else if (flooded) soakLetter(S.quest, WET_RATE_FOOT * 0.5, dt);
     if (strideBeat(S.player, sprinting)) {
@@ -297,7 +308,7 @@ function stepWorld(dt) {
 
   const end = checkEnd(S.quest, S.t);
   if (end === 'win') {
-    S.winBonus = winBonus(S.t);
+    S.winBonus = winBonus(S.t, S.cart.hull, S.cart.wearTotal || 0);
     S.quest.score += S.winBonus;
     S.mode = 'win'; saveBest(); audio.winFanfare();
   } else if (end === 'lose') {

@@ -103,6 +103,7 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
   }
   // Landmarks: diamonds, gold when beacon lit.
   LANDMARKS.forEach((lm, i) => {
+    if (!charted(lm.x, lm.y) && !S.beaconsLit.has(i)) return; // fog hides icons too
     const lx = sx(lm.x), ly = sy(lm.y), r = labels ? 6 : 3.6;
     ctx.fillStyle = S.beaconsLit.has(i) ? '#ffb703' : 'rgba(70,60,45,0.9)';
     ctx.beginPath();
@@ -110,13 +111,14 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
     ctx.lineTo(lx, ly + r); ctx.lineTo(lx - r, ly);
     ctx.closePath(); ctx.fill();
     if (labels && charted(lm.x, lm.y)) {
-      ctx.font = '600 13px system-ui, sans-serif'; ctx.textAlign = 'left';
+      ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(38,30,22,0.9)';
       ctx.fillText(lm.name, lx + 9, ly + 4);
     }
   });
   // Villages: discs, target ringed gold.
   VILLAGES.forEach((v, vi) => {
+    if (!charted(v.x, v.y) && vi !== S.targetVillage) return; // fog hides icons, target ringed
     const vx = sx(v.x), vy = sy(v.y);
     ctx.fillStyle = v.hue;
     ctx.beginPath(); ctx.arc(vx, vy, labels ? 8 : 5, 0, 7); ctx.fill();
@@ -145,7 +147,7 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
   // Fog of undiscovered pan.
   const fw = w / FOG_W, fh = h / FOG_H;
-  ctx.fillStyle = 'rgba(30,34,48,0.72)';
+  ctx.fillStyle = 'rgba(30,34,48,0.93)';
   for (let gy = 0; gy < FOG_H; gy++) {
     for (let gx = 0; gx < FOG_W; gx++) {
       if (!S.fog[gy * FOG_W + gx]) ctx.fillRect(x + gx * fw, y + gy * fh, fw + 0.5, fh + 0.5);
@@ -165,8 +167,11 @@ export function drawMinimap(ctx, S, x, y, w, h) {
 
 export function drawFullMap(ctx, S) {
   // Parchment chart table: warm ground, graticule dots, legend chips.
-  ctx.fillStyle = '#3a2e20';
-  ctx.fillRect(0, 0, 1280, 720);
+  const tones = ['#3a2e20', '#443625', '#2f2519'];
+  for (let sx = 0, i = 0; sx < 1280; sx += 46, i++) {
+    ctx.fillStyle = tones[i % 3];
+    ctx.fillRect(sx, 0, 46, 720);
+  }
   ctx.fillStyle = 'rgba(217,164,65,0.20)';
   for (let gx = 24; gx < 1280; gx += 44) {
     for (let gy = 24; gy < 720; gy += 44) {

@@ -1,7 +1,7 @@
 // The sail-cart: a runner sled with a lug sail, boarded or left
 // anywhere with E. Downwind it flies at 3.2x walking speed; into the
 // wind it crawls at 0.8x and the causeway wins. Hull wears in channels
-// and gusty full-sail runs; a broken hull halves speed until repaired.
+// and gusty full-sail runs; a broken hull crawls at third speed until repaired.
 
 import { cartSpeed, WORLD_W, WORLD_H } from './config.js';
 import { terrainAt, isFlooded } from './terrain.js';
@@ -46,14 +46,15 @@ export function stepCart(cart, input, wind, tideLevel, dt) {
 
   // Hull wear: channels grind the runners, full sail in gusts strains.
   let wear = 0;
-  if (terrain === 'channel' && cart.speed > 60) wear += 1.6;
-  if (flooded && terrain === 'mud' && cart.speed > 200) wear += 0.5;
-  if (wind.gust > 0.55 && cart.trim > 0.85) wear += 1.1;
+  if (terrain === 'channel' && cart.speed > 60) wear += 5.0;
+  if (flooded && terrain === 'mud' && cart.speed > 200) wear += 1.5;
+  if (wind.gust > 0.55 && cart.trim > 0.85) wear += 2.5;
   cart.hull = clamp(cart.hull - wear * dt, 0, 100);
+  cart.wearTotal = (cart.wearTotal || 0) + wear * dt; // cumulative, repair cannot erase
   return { terrain, flooded };
 }
 
 export function boardDistance(player, cart) {
   return dist(player.x, player.y, cart.x, cart.y);
 }
-export const BOARD_RANGE = 95;
+export const BOARD_RANGE = 135;

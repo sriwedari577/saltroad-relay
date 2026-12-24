@@ -5,7 +5,8 @@
 
 import { CAPTION, SPEC_STRIP, DEADLINE, LETTER_COUNT, BEACON_COUNT,
   FOOD_PRICE, REPAIR_PRICE, TERRAIN, fmtTime, fmtDist, gradeFor,
-  windFactor, CART_BASE, FOOT_SPEED } from './config.js';
+  windFactor, CART_BASE, FOOT_SPEED, cartSpeed, footSpeed } from './config.js';
+import { terrainAt, isFlooded } from './terrain.js';
 import { VILLAGES, causewayPath } from './world-data.js';
 import { currentTarget } from './quests.js';
 import { tideStageAt, compassOf } from './tide-weather.js';
@@ -53,8 +54,8 @@ function text(ctx, str, x, y, font, color = INK, align = 'left') {
   ctx.fillText(str, x, y);
 }
 const F = {
-  body: '600 14.5px system-ui, sans-serif',
-  small: '600 13px system-ui, sans-serif',
+  body: '600 15px system-ui, sans-serif',
+  small: '600 15.5px system-ui, sans-serif',
   bold: '700 15.5px system-ui, sans-serif',
   big: '700 21px Georgia, serif',
 };
@@ -67,14 +68,15 @@ function drawTopBar(ctx, S) {
   const done = S.quest.idx;
   for (let i = 0; i < LETTER_COUNT; i++) {
     const x = 748 + i * 34, y = 20;
-    ctx.fillStyle = i < done ? '#6a994e' : (i === done ? GOLD : 'rgba(255,247,224,0.25)');
+    const gcol = i < done ? ({S:'#6a994e',A:'#6a994e',B:'#e9c46a',C:'#e07a5f',D:'#c75146'}[S.quest.delivered[i].grade] || '#6a994e') : null;
+    ctx.fillStyle = i < done ? gcol : (i === done ? GOLD : 'rgba(255,247,224,0.25)');
     ctx.beginPath(); ctx.roundRect(x, y, 27, 19, 3); ctx.fill();
     ctx.strokeStyle = 'rgba(58,46,32,0.9)'; ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(x, y); ctx.lineTo(x + 13.5, y + 12); ctx.lineTo(x + 27, y);
     ctx.stroke();
     if (i < done) text(ctx, S.quest.delivered[i].grade, x + 13.5, y + 34,
-      '700 12px system-ui, sans-serif', '#a7c957', 'center');
+      '700 14px system-ui, sans-serif', gcol, 'center');
   }
   text(ctx, `SCORE ${S.quest.score}`, 1010, 32, F.bold, INK, 'right');
   text(ctx, `BEST ${Math.max(S.best, S.quest.score)}`, 1010, 52, F.small, DIM, 'right');
@@ -98,14 +100,18 @@ function routeEstimates(S) {
   const direct = Math.hypot(v.x - S.player.x, v.y - S.player.y);
   const bearing = Math.atan2(v.y - S.player.y, v.x - S.player.x);
   const align = Math.cos(bearing - S.wind.dir);
-  const sailSpeed = Math.max(60, CART_BASE * windFactor(align) * 0.95);
+  // Measured-average estimator: direct legs cross mixed ground, so use
+  // salt speed scaled by the observed leg-average terrain factor 0.70
+  // rather than the single cell under the player.
+  const sailSpeed = Math.max(40, cartSpeed('salt', false, align,
+    Math.max(S.cart.trim, 0.85), S.cart.hull, 0) * 0.70);
   const near = nearestVillage(S.player.x, S.player.y);
   const path = causewayPath(near.index, target.villageIndex);
-  const plankDist = path ? polylineLength(path) : direct * 1.18;
+  const plankDist = Math.max(0, near.distance + (path ? polylineLength(path) : direct * 1.18) - 330); // player->graph->target minus deliver radius
   return {
     direct, bearing, align,
     sailSecs: direct / sailSpeed,
-    plankSecs: plankDist / (FOOT_SPEED * 1.15 * 1.28),
+    plankSecs: plankDist / (footSpeed('causeway', false, false) * 1.21), // stamina-averaged sprint
   };
 }
 
@@ -137,7 +143,7 @@ function drawQuest(ctx, S) {
     : est.align < -0.45 ? 'HEADWIND — WALK' : 'CROSSWIND';
   text(ctx, verdict, x + 12, y + 128, '700 14px system-ui, sans-serif',
     est.align > 0.45 ? '#7fd1c0' : est.align < -0.45 ? '#ffb703' : DIM);
-  text(ctx, `route est: sail ~${Math.round(est.sailSecs)}s · planks ~${Math.round(est.plankSecs)}s`,
+  text(ctx, `${est.sailSecs <= est.plankSecs ? 'fastest sail' : 'sail'} ~${Math.round(est.sailSecs)}s · ${est.plankSecs < est.sailSecs ? 'fastest+safest planks' : 'safest planks'} ~${Math.round(est.plankSecs)}s`,
     x + 12, y + 148, F.small, DIM);
 }
 
@@ -154,7 +160,7 @@ function drawTide(ctx, S) {
   for (const frac of [0.25, 0.5, 0.75, 0.92]) {
     ctx.fillRect(x + 12 + (w - 24) * frac - 1, y + 66, 2, 17);
   }
-  text(ctx, `flood ${Math.round(S.tideLevel * 100)}%`,
+  text(ctx, `tide ${Math.round(S.tideLevel * 100)}%`,
     x + 12, y + 91, F.small, DIM);
 }
 
@@ -215,7 +221,7 @@ function drawRider(ctx, S) {
   text(ctx, 'CART HULL', x + 12, y + 140, F.small, DIM);
   bar(ctx, x + 84, y + 131, w - 96, 11, S.cart.hull / 100,
     S.cart.hull > 45 ? '#e9c46a' : '#ef476f');
-  text(ctx, S.cart.hull <= 0 ? 'HULL BROKEN — half speed, repair at market (2)'
+  text(ctx, S.cart.hull <= 0 ? 'HULL BROKEN — third speed, repair at market (2)'
     : S.player.aboard ? 'W/S trim sail · E — step off anywhere' : 'E near cart — board',
     x + 12, y + 162, F.small, S.cart.hull <= 0 ? '#ef476f' : DIM);
 }
@@ -247,7 +253,7 @@ function drawRightStack(ctx, S) {
     ['distance ridden', fmtDist(S.stats.distance)],
     ['letters graded', S.quest.delivered.map((d) => d.grade).join(' ') || '—'],
     ['best score', `${Math.max(S.best, S.quest.score)}`],
-    ['storm front', S.stormNear ? 'AT YOUR BACK — RUN' : 'closing from the west'],
+    ['storm front', S.stormNear ? 'AT YOUR BACK — RUN' : 'closing from W'],
   ];
   rows.forEach(([k, v], i) => {
     text(ctx, k, x + 12, 508 + 50 + i * 22, F.small, DIM);
@@ -333,12 +339,12 @@ export function drawHelp(ctx) {
   const { y } = overlayBox(ctx, 820, 520);
   text(ctx, 'RIDER’S HANDBOOK', 640, y + 58, '700 34px Georgia, serif', GOLD, 'center');
   const lines = [
-    ['THE JOB', 'Deliver 7 storm letters in order before the tide bell (2:05).'],
+    ['THE JOB', 'Deliver 7 storm letters in order before the tide bell (3:05).'],
     ['TERRAIN', 'Planks fastest on foot · mudflat slows boots, cart glides ·'],
     ['', 'channels wade slow and soak the seal · flood spreads low→high.'],
-    ['SAIL-CART', 'E boards/leaves anywhere. Full sail downwind = 3.2x walking;'],
+    ['SAIL-CART', 'E boards/leaves anywhere. Full trim, dry salt: downwind 3.2x;'],
     ['', 'into the wind 0.8x — get off and walk the causeway. W/S trim.'],
-    ['LETTERS', 'Dry seals grade S. Wading soaks 6%/s, afloat 1.5%/s.'],
+    ['LETTERS', 'Dry seals grade S. Wading soaks 6%/s, afloat 3.5%/s.'],
     ['SHELLS', 'Deliveries +8, beacons +5, pickups +2. Market: food 4, repair 6.'],
     ['BEACONS', '6 landmark braziers: E lights one, charts the map around it.'],
     ['MAP', 'M full map with fog. Click sets a route mark. Gold = letter route.'],
@@ -367,7 +373,7 @@ export function drawEnd(ctx, S, won) {
     text(ctx, `${d.score}`, 640 + 260, ry, F.body, INK, 'right');
   });
   const ly = y + 146 + Math.max(1, S.quest.delivered.length) * 30 + 18;
-  text(ctx, won ? `tide bonus +${S.winBonus}` : 'no tide bonus', 640 - 260, ly, F.body, DIM);
+  text(ctx, won ? `tide/hull bonus ${S.winBonus >= 0 ? '+' : ''}${S.winBonus} (hull ${Math.round(S.cart.hull)}%)` : 'no tide bonus', 640 - 260, ly, F.body, DIM);
   text(ctx, `FINAL SCORE ${S.quest.score}`, 640, ly + 44,
     '700 30px Georgia, serif', GOLD, 'center');
   text(ctx, `best ${Math.max(S.best, S.quest.score)} · charted ${discoveredPct(S.fog)}% · ` +

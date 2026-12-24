@@ -88,10 +88,11 @@ export function drawVillages(ctx, S) {
       ctx.strokeStyle = 'rgba(255,209,102,0.95)'; ctx.lineWidth = 4;
       ctx.setLineDash([14, 10]); ctx.lineDashOffset = -t * 40;
       ctx.beginPath();
-      ctx.ellipse(sx, sy + 26 * s, 228 * s * pulse, 132 * s * pulse, 0, 0, 7);
+      ctx.ellipse(sx, sy + 26 * s, 330 * s * pulse, 191 * s * pulse, 0, 0, 7); // deliver radius 330
       ctx.stroke(); ctx.setLineDash([]);
-      ctx.font = '700 15px system-ui, sans-serif';
-      const banner = '✉ STORM LETTER HERE — press E';
+      ctx.font = '700 17px system-ui, sans-serif';
+      const near = Math.hypot(S.player.x - v.x, S.player.y - v.y) < 330;
+      const banner = near ? '✉ STORM LETTER HERE — press E' : '✉ STORM LETTER HERE';
       const bw = ctx.measureText(banner).width + 20;
       const bx = clamp(sx, 290 + bw / 2, 990 - bw / 2);
       ctx.fillStyle = 'rgba(38,30,22,0.88)';
