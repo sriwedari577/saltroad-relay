@@ -31,13 +31,14 @@ export function cartGroundSpeed(cart, wind, tideLevel) {
 
 // Steer with A/D or arrows while aboard; W/S trim the sail.
 // Speed eases toward the wind/terrain target so gusts feel physical.
-export function stepCart(cart, input, wind, tideLevel, dt) {
+export function stepCart(cart, input, wind, tideLevel, dt, storm = 1) {
   const turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   cart.angle += turn * 1.9 * dt * (0.55 + 0.45 * Math.min(1, cart.speed / 300));
   if (input.up) cart.trim = clamp(cart.trim + 0.55 * dt, 0.15, 1);
   if (input.down) cart.trim = clamp(cart.trim - 0.55 * dt, 0.15, 1);
 
-  const { terrain, flooded, speed: target } = cartGroundSpeed(cart, wind, tideLevel);
+  const { terrain, flooded, speed: calmTarget } = cartGroundSpeed(cart, wind, tideLevel);
+  const target = calmTarget * storm; // pure ground-speed drag; timers stay real
   const accel = target > cart.speed ? 150 : 260;
   cart.speed += clamp(target - cart.speed, -accel * dt, accel * dt);
   cart.x = clamp(cart.x + Math.cos(cart.angle) * cart.speed * dt, 60, WORLD_W - 60);
@@ -46,9 +47,9 @@ export function stepCart(cart, input, wind, tideLevel, dt) {
 
   // Hull wear: channels grind the runners, full sail in gusts strains.
   let wear = 0;
-  if (terrain === 'channel' && cart.speed > 60) wear += 5.0;
-  if (flooded && terrain === 'mud' && cart.speed > 200) wear += 1.5;
-  if (wind.gust > 0.55 && cart.trim > 0.85) wear += 2.5;
+  if (terrain === 'channel' && cart.speed > 60) wear += 7.0;
+  if (flooded && terrain === 'mud' && cart.speed > 200) wear += 2.5;
+  if (wind.gust > 0.55 && cart.trim > 0.85) wear += 3.5;
   cart.hull = clamp(cart.hull - wear * dt, 0, 100);
   cart.wearTotal = (cart.wearTotal || 0) + wear * dt; // cumulative, repair cannot erase
   return { terrain, flooded };

@@ -10,12 +10,13 @@ export function createWallet() {
 }
 
 export function earnShells(wallet, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return wallet.shells;
   wallet.shells += amount;
   wallet.shellsEarned += amount;
   return wallet.shells;
 }
 
-// Buy a salt-cake meal: +1 food, eaten with F (or auto when winded).
+// Buy a salt-cake meal: +1 food, eaten with F.
 export function buyFood(wallet) {
   if (wallet.shells < FOOD_PRICE) return { ok: false, why: 'Not enough shells' };
   wallet.shells -= FOOD_PRICE;
@@ -34,6 +35,7 @@ export function repairCart(wallet, cart) {
 
 // Eat: restores stamina now and keeps regen doubled while fed.
 export function eatFood(wallet, player) {
+  if (player.t < player.fedUntil) return { ok: false, why: 'Still fed — wait' };
   if (wallet.food <= 0) return { ok: false, why: 'No food — buy at a market (1)' };
   wallet.food -= 1;
   player.stamina = clamp(player.stamina + 55, 0, STAMINA_MAX);

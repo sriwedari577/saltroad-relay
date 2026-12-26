@@ -87,6 +87,14 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
     });
     ctx.stroke();
   }
+  // Fog of undiscovered pan.
+  const fw = w / FOG_W, fh = h / FOG_H;
+  ctx.fillStyle = 'rgba(30,34,48,0.93)';
+  for (let gy = 0; gy < FOG_H; gy++) {
+    for (let gx = 0; gx < FOG_W; gx++) {
+      if (!S.fog[gy * FOG_W + gx]) ctx.fillRect(x + gx * fw, y + gy * fh, fw + 0.5, fh + 0.5);
+    }
+  }
   // Route line to the letter village.
   if (S.targetVillage != null) {
     const v = VILLAGES[S.targetVillage];
@@ -111,9 +119,14 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
     ctx.lineTo(lx, ly + r); ctx.lineTo(lx - r, ly);
     ctx.closePath(); ctx.fill();
     if (labels && charted(lm.x, lm.y)) {
-      ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'left';
-      ctx.fillStyle = 'rgba(38,30,22,0.9)';
-      ctx.fillText(lm.name, lx + 9, ly + 4);
+      ctx.font = '600 17px system-ui, sans-serif';
+      const tw = ctx.measureText(lm.name).width;
+      const flip = lx + 9 + tw > x + w - 4;
+      const tx = flip ? lx - 9 - tw : lx + 9;
+      ctx.fillStyle = 'rgba(24,20,16,0.82)';
+      ctx.beginPath(); ctx.roundRect(tx - 4, ly - 11, tw + 8, 21, 5); ctx.fill();
+      ctx.textAlign = 'left'; ctx.fillStyle = '#f4ead2';
+      ctx.fillText(lm.name, tx, ly + 4);
     }
   });
   // Villages: discs, target ringed gold.
@@ -130,7 +143,7 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
       ctx.stroke();
     }
     if (labels && charted(v.x, v.y)) {
-      ctx.font = '700 15px Georgia, serif'; ctx.textAlign = 'center';
+      ctx.font = '700 17px Georgia, serif'; ctx.textAlign = 'center';
       ctx.fillStyle = '#2e2418';
       ctx.fillText(v.name, vx, vy - 14);
     }
@@ -145,19 +158,24 @@ function drawMapBase(ctx, S, x, y, w, h, labels) {
   ctx.fillStyle = '#c75146';
   ctx.beginPath(); ctx.arc(sx(S.player.x), sy(S.player.y), labels ? 6 : 4.4, 0, 7); ctx.fill();
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-  // Fog of undiscovered pan.
-  const fw = w / FOG_W, fh = h / FOG_H;
-  ctx.fillStyle = 'rgba(30,34,48,0.93)';
-  for (let gy = 0; gy < FOG_H; gy++) {
-    for (let gx = 0; gx < FOG_W; gx++) {
-      if (!S.fog[gy * FOG_W + gx]) ctx.fillRect(x + gx * fw, y + gy * fh, fw + 0.5, fh + 0.5);
-    }
+  // Storm front line above fog so the wall is plannable on the map.
+  ctx.strokeStyle = 'rgba(230,238,250,0.9)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(fx, y); ctx.lineTo(fx, y + h); ctx.stroke();
+  if (labels && fx > x + 46 && fx < x + w - 8) {
+    ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#e6eefa'; ctx.fillText('STORM', fx - 6, y + 22);
   }
+  // Target ring + player above fog: guidance pierces fog, disclosed in help.
+  const tv = VILLAGES[S.targetVillage];
+  if (tv) { ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(sx(tv.x), sy(tv.y), 12, 0, 7); ctx.stroke(); }
+  ctx.fillStyle = '#c75146'; ctx.beginPath();
+  ctx.arc(sx(S.player.x), sy(S.player.y), 5, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(58,46,32,0.9)'; ctx.lineWidth = 2;
   ctx.strokeRect(x, y, w, h);
   // North arrow.
-  ctx.fillStyle = '#3a2e20';
-  ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle='rgba(34,27,20,0.92)';ctx.fillRect(x+w-42,y+2,40,20);ctx.fillStyle='#ffd166';
+  ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('N ↑', x + w - 20, y + 17);
 }
 
@@ -183,18 +201,18 @@ export function drawFullMap(ctx, S) {
   ctx.font = '700 30px Georgia, serif'; ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd166';
   ctx.fillText('THE SALT PAN — ROUTE MAP', 640, 52);
-  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.font = '600 17px system-ui, sans-serif';
   ctx.fillStyle = '#f4ead2';
-  ctx.fillText('Gold dashes: letter route · diamonds: 12 landmarks (◆ lit beacon) · dark: undiscovered · blue: flooded now',
+  ctx.fillText('Gold: route · ◆ 12 landmarks · dark: undiscovered · blue: flooded',
     640, 78);
   drawMapBase(ctx, S, 170, 92, 940, 548, true);
   // Legend chips along the bottom edge.
   const chips = [
     ['#e9dfc9', 'DRY SALT'], ['#b08954', 'CAUSEWAY'], ['#8a6f55', 'MUDFLAT'],
-    ['#3e7d8c', 'CHANNEL / FLOOD'], ['#ffd166', 'LETTER ROUTE'],
-    ['#ffb703', '◆ LIT BEACON'], ['#ef476f', 'ROUTE MARK'],
+    ['#3e7d8c', 'CHANNEL'], ['#ffd166', 'LETTER ROUTE'],
+    ['#ffb703', '◆ LIT BEACON'], ['#ef476f', 'ROUTE MARK'], ['#e6eefa', 'STORM'],
   ];
-  ctx.font = '700 13px system-ui, sans-serif';
+  ctx.font = '700 17px system-ui, sans-serif';
   let cx = 640 - chips.reduce((sum, [, label]) =>
     sum + ctx.measureText(label).width + 52, 0) / 2;
   for (const [color, label] of chips) {
@@ -207,7 +225,7 @@ export function drawFullMap(ctx, S) {
     ctx.fillText(label, cx + 29, 672);
     cx += w + 12;
   }
-  ctx.font = '700 15px system-ui, sans-serif'; ctx.textAlign = 'right';
+  ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'right';
   ctx.fillStyle = '#ffd166';
   ctx.fillText('M / Esc — back', 1252, 52);
 }

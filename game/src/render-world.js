@@ -197,7 +197,7 @@ function drawRouteAndMarker(ctx, S) {
     ctx.fillStyle = '#ef476f';
     ctx.beginPath(); ctx.moveTo(sx, sy - 44); ctx.lineTo(sx + 26, sy - 36);
     ctx.lineTo(sx, sy - 28); ctx.closePath(); ctx.fill();
-    ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
     const mw = ctx.measureText('ROUTE MARK').width + 14;
     const mx = clamp(sx + 4, 290 + mw / 2, 990 - mw / 2);
     ctx.fillStyle = 'rgba(38,30,22,0.82)';
@@ -229,7 +229,7 @@ function drawStorm(ctx, S) {
   if (fx > 60 && fx < 1220) {
     ctx.save();
     ctx.translate(fx - 26, 360); ctx.rotate(-Math.PI / 2);
-    ctx.font = '700 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(230,238,250,0.9)';
     ctx.fillText('— STORM FRONT —', 0, 0);
     ctx.restore();
@@ -258,12 +258,12 @@ export function drawWorld(ctx, S) {
   ctx.setLineDash([]);
   drawRouteAndMarker(ctx, S);
   // Terrain zone labels: the ground names itself, with its speed rule.
-  ctx.font = '700 13px system-ui, sans-serif';
+  ctx.font = '700 17px system-ui, sans-serif';
   ctx.textAlign = 'center';
   for (const [zx, zy, label] of ZONE_LABELS) {
     const sx = w2sx(cam, zx), sy = w2sy(cam, zy);
-    if (sx < 276 || sx > 1004 || sy < 76 || sy > 636) continue;
     const w = ctx.measureText(label).width + 16;
+    if (sx - w / 2 < 276 || sx + w / 2 > 1004 || sy < 76 || sy > 636) continue;
     ctx.fillStyle = 'rgba(38,30,22,0.62)';
     ctx.beginPath(); ctx.roundRect(sx - w / 2, sy - 11, w, 22, 6); ctx.fill();
     ctx.fillStyle = 'rgba(255,247,224,0.95)';

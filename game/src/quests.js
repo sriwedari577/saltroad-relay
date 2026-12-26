@@ -59,7 +59,7 @@ export function deliverLetter(quest) {
 // or trimming down in gusts/channels is a score decision, not cosmetic.
 export function winBonus(t, hull = 100, wearTotal = null) {
   const damage = wearTotal === null ? Math.max(0, 100 - hull) : wearTotal;
-  return Math.round(Math.max(0, DEADLINE - t) * 25 - damage * HULL_PENALTY);
+  return Math.round(Math.max(0, DEADLINE - t) * 62 - damage * HULL_PENALTY + hull * 10);
 }
 
 // The tide bell decides. Returns 'win' | 'lose' | null.

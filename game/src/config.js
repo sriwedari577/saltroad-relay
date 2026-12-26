@@ -21,7 +21,7 @@ export const LANDMARK_COUNT = 12;
 export const BEACON_COUNT = 6;
 
 export const CAPTION =
-  'FULL TRIM, DRY SALT, SOUND HULL: DOWNWIND 3.2x WALKING · UPWIND 0.8x — WALK THE CAUSEWAY';
+  'CALM AIR, FULL TRIM, DRY SALT, SOUND HULL: DOWNWIND 3.2x WALKING · UPWIND 0.8x — WALK THE CAUSEWAY';
 export const SPEC_STRIP =
   '9 villages · 7 storm letters · 12 landmarks · 1 rising tide';
 

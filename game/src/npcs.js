@@ -14,9 +14,12 @@ export function createNpcs(seed = 7) {
   VILLAGES.forEach((v, vi) => {
     NPC_NAMES[vi].forEach((name, ni) => {
       const a = rng() * Math.PI * 2, r = 40 + rng() * 120;
+      const recipient = ni === 0 && vi >= 1 && vi <= 7;
       npcs.push({
-        name, village: vi, recipient: ni === 0 && vi >= 1 && vi <= 7,
-        x: v.x + Math.cos(a) * r, y: v.y + Math.sin(a) * r,
+        name, village: vi, recipient,
+        // Recipients wait at the market stall; others wander decks.
+        x: recipient ? v.x + 55 : v.x + Math.cos(a) * r,
+        y: recipient ? v.y + 30 : v.y + Math.sin(a) * r,
         tx: v.x, ty: v.y, wait: rng() * 3, face: rng() * Math.PI * 2,
         coat: COATS[(vi * 3 + ni) % COATS.length],
         phase: rng() * 10, bubble: '', bubbleUntil: -1,
@@ -30,6 +33,7 @@ export function stepNpcs(npcs, t, dt, rng) {
   for (const n of npcs) {
     const v = VILLAGES[n.village];
     n.phase += dt * 6;
+    if (n.recipient) continue; // waits at the stall for the letter
     if (n.wait > 0) { n.wait -= dt; continue; }
     const dx = n.tx - n.x, dy = n.ty - n.y;
     const d = Math.hypot(dx, dy);

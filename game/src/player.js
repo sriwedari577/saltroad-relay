@@ -15,7 +15,7 @@ export function createPlayer(x, y) {
   };
 }
 
-export function stepPlayer(player, input, tideLevel, dt) {
+export function stepPlayer(player, input, tideLevel, dt, storm = 1) {
   player.t += dt;
   let dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   let dy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
@@ -24,7 +24,7 @@ export function stepPlayer(player, input, tideLevel, dt) {
   const terrain = terrainAt(player.x, player.y);
   const flooded = isFlooded(player.x, player.y, tideLevel);
   const wantsSprint = input.sprint && player.stamina > 1 && player.moving;
-  const speed = player.moving ? footSpeed(terrain, flooded, wantsSprint) : 0;
+  const speed = player.moving ? footSpeed(terrain, flooded, wantsSprint) * storm : 0;
   if (player.moving) {
     dx /= len; dy /= len;
     player.face = Math.atan2(dy, dx);
@@ -54,4 +54,13 @@ export function strideBeat(player, sprinting) {
   if (!player.moving || player.stepTimer > 0) return false;
   player.stepTimer = sprinting ? 0.27 : 0.38;
   return true;
+}
+
+// Aboard the cart the rider still recovers: fed timer and stamina
+// regen run at the same rates as on foot.
+export function regenAboard(player, dt) {
+  player.t += dt;
+  player.stamina = clamp(player.stamina +
+    STAMINA_REGEN * (player.t < player.fedUntil ? 2 : 1) * dt,
+    0, STAMINA_MAX);
 }

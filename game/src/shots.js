@@ -13,6 +13,7 @@ const DELIVERED = [
   { village: 'Tidemill', grade: 'S', condition: 93, score: 1930 },
   { village: 'Kettlewick', grade: 'B', condition: 71, score: 1710 },
   { village: 'Heronfall', grade: 'A', condition: 88, score: 1880 },
+  { village: 'Wickshore', grade: 'S', condition: 94, score: 1940 },
 ];
 
 function presetQuest(S, deliveredCount, condition) {
@@ -20,6 +21,12 @@ function presetQuest(S, deliveredCount, condition) {
   S.quest.delivered = DELIVERED.slice(0, deliveredCount).map((d) => ({ ...d }));
   S.quest.score = S.quest.delivered.reduce((sum, d) => sum + d.score, 0);
   S.quest.condition = condition;
+}
+
+// Beacon score and taken pickups must match the staged counters.
+function finishStaging(S) {
+  S.quest.score += S.beaconsLit.size * 150;
+  S.pickups.forEach((p, i) => { p.taken = i < S.pickupsFound; });
 }
 
 function revealRoute(S, api, uptoVillage) {
@@ -56,16 +63,17 @@ export function stageShot(S, name, api) {
     // village and market ahead, route line and mark on the pan.
     S.t = 18;
     presetQuest(S, 1, 97);
-    S.wallet = { shells: 17, food: 2, shellsEarned: 18 };
+    S.wallet = { shells: 17, food: 2, shellsEarned: 19 }; // 1*8+1*5+3*2
     S.pickupsFound = 3;
     S.beaconsLit = new Set([0]); // The Listening Tower
-    S.cart.hull = 91;
+    finishStaging(S);
+    S.cart.hull = 100;
     S.player.stamina = 84;
     S.stats.distance = 2940;
     S.marker = { x: 3580, y: 4280 };
     revealRoute(S, api, 2);
     api.revealAt(S.fog, LANDMARKS[0].x, LANDMARKS[0].y, 1550);
-    placeAboard(S, 2720, 4790, -0.16, 340, 1);
+    placeAboard(S, 2350, 4880, -0.16, 340, 1);
     S.cam.scale = 0.52;
     return {
       seconds: 1.7,
@@ -77,9 +85,10 @@ export function stageShot(S, name, api) {
   if (name === 'map') {
     S.t = 68;
     presetQuest(S, 4, 88);
-    S.wallet = { shells: 31, food: 2, shellsEarned: 57 };
+    S.wallet = { shells: 31, food: 2, shellsEarned: 63 }; // 4*8+3*5+8*2
     S.pickupsFound = 8;
     S.beaconsLit = new Set([0, 5, 6]);
+    finishStaging(S);
     S.cart.hull = 74;
     S.stats.distance = 8940;
     S.marker = { x: 7050, y: 3150 };
@@ -95,24 +104,25 @@ export function stageShot(S, name, api) {
     };
   }
   if (name === 'sail') {
-    // Mudflat/channel crossing toward Heronfall, Crane of Nine Ropes
-    // ahead, wake streaming, gust building.
-    S.t = 60;
-    presetQuest(S, 4, 91);
-    S.wallet = { shells: 27, food: 1, shellsEarned: 49 };
+    // Final leg headwind INSIDE the storm front, sail reefed to 55%:
+    // the counterplay state the caption and ledger teach.
+    S.t = 95;
+    presetQuest(S, 6, 91);
+    S.wallet = { shells: 26, food: 1, shellsEarned: 70 }; // 6*8+2*5+6*2
     S.pickupsFound = 6;
     S.beaconsLit = new Set([0, 5]);
-    S.cart.hull = 88;
+    finishStaging(S);
+    S.cart.hull = 72;
     S.player.stamina = 64;
-    S.stats.distance = 8230;
-    revealRoute(S, api, 5);
+    S.stats.distance = 11230;
+    revealRoute(S, api, 7);
     api.revealAt(S.fog, LANDMARKS[5].x, LANDMARKS[5].y, 1550);
-    placeAboard(S, 6380, 3460, -0.50, 320, 1);
+    placeAboard(S, 4750, 1080, Math.PI, 120, 0.55);
     S.cam.scale = 0.74;
     return {
       seconds: 2.2,
-      drive: (s, input) => steerCartTo(s, input, VILLAGES[5].x, VILLAGES[5].y),
-      finish: (s, a) => a.toast('⛵ Mudflat crossing — runners glide where boots sink', 30),
+      drive: (s, input) => { steerCartTo(s, input, VILLAGES[7].x, VILLAGES[7].y); input.setHeld({ up: false, down: s.cart.trim > 0.55 }); },
+      finish: (s, a) => a.toast('🌩 Inside the front — reefed sail, planks may win', 30),
     };
   }
   if (name === 'village') {
@@ -120,9 +130,10 @@ export function stageShot(S, name, api) {
     // market stall open, cart parked by the deck.
     S.t = 34;
     presetQuest(S, 2, 100);
-    S.wallet = { shells: 19, food: 1, shellsEarned: 24 };
+    S.wallet = { shells: 19, food: 1, shellsEarned: 27 }; // 2*8+1*5+3*2
     S.pickupsFound = 3;
     S.beaconsLit = new Set([0]);
+    finishStaging(S);
     S.cart.hull = 79;
     S.player.stamina = 58;
     S.stats.distance = 3980;

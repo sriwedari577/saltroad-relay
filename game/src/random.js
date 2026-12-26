@@ -1,6 +1,5 @@
-// Deterministic randomness: one seeded generator for world dressing and
-// ambient life, plus a small value-noise field for terrain patches.
-// Same seed -> same pan, same screenshots, same balance sim.
+// Deterministic randomness: seeded generators for NPC wander and
+// particle feedback; the pan itself is fixed-seed every run.
 
 export function mulberry32(seed) {
   let a = seed >>> 0;

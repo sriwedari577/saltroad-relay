@@ -71,7 +71,7 @@ export function drawVillages(ctx, S) {
     ctx.beginPath(); ctx.arc(mx - 16 * s, my + 8 * s, 7 * s, 0, 7); ctx.fill();
     ctx.fillStyle = '#2a9d8f';
     ctx.beginPath(); ctx.arc(mx + 14 * s, my + 8 * s, 7 * s, 0, 7); ctx.fill();
-    ctx.font = `700 ${Math.max(14, 19 * s)}px Georgia, serif`;
+    ctx.font = `700 ${Math.max(17, 19 * s)}px Georgia, serif`;
     const label = v.name.toUpperCase();
     const w = ctx.measureText(label).width + 22;
     // Signs clamp inside the clear centre so a village at the panel
@@ -260,10 +260,10 @@ function drawLandmark(ctx, lm, sx, sy, s, lit, t) {
     }
   }
   ctx.restore();
-  ctx.font = '700 14px system-ui, sans-serif';
-  const w = ctx.measureText(lm.name).width + 16;
+  ctx.font = '700 17px system-ui, sans-serif';
+  const w = ctx.measureText(lm.beacon ? `◆ ${lm.name}` : lm.name).width + 16;
   const lx = clamp(sx, 290 + w / 2, 990 - w / 2);
-  const ly = Math.min(sy + 22 * s, 616);
+  const ly = Math.min(sy + 22 * s, 600);
   ctx.fillStyle = 'rgba(38,30,22,0.82)';
   ctx.fillRect(lx - w / 2, ly, w, 21);
   ctx.fillStyle = lm.beacon ? '#ffd166' : '#f4ead2';

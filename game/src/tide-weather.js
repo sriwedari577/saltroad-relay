@@ -30,10 +30,10 @@ export function tideLevelAt(t) {
 
 export const TIDE_STAGES = [
   { at: 0.00, label: 'LOW WATER' },
-  { at: 0.25, label: 'CHANNELS BRIMMING' },
-  { at: 0.50, label: 'MUDFLAT DROWNING' },
-  { at: 0.75, label: 'SALT GOING UNDER' },
-  { at: 0.92, label: 'BELL ABOUT TO RING' },
+  { at: 0.25, label: 'CHAN. FULL' },
+  { at: 0.50, label: 'MUD DROWNS' },
+  { at: 0.75, label: 'SALT UNDER' },
+  { at: 0.92, label: 'BELL NEAR' },
 ];
 export function tideStageAt(t) {
   const level = tideLevelAt(t);
@@ -42,13 +42,31 @@ export function tideStageAt(t) {
   return stage;
 }
 
-// Storm front x position: off the west edge at the start, across most
-// of the pan by the bell. Purely visual pressure plus gust streaks.
+// Storm front x position: already biting the western pan at the start
+// and across most of it by the bell, so competent routes meet it.
+// Asymmetric counterplay behind the front: boots keep x0.92, while a
+// sail-cart is dragged by its sail — x0.68 at full trim, easing toward
+// x0.92 as the rider reefs (S) toward the storm optimum near 55% trim.
+export const STORM_FRONT_START = 1400;
+export const STORM_FRONT_SPAN = 6800;
+export const STORM_FRONT_SPEED = STORM_FRONT_SPAN / DEADLINE;
 export function stormFrontX(t) {
-  return -1600 + (clamp(t / DEADLINE, 0, 1)) * 8600;
+  return STORM_FRONT_START + clamp(t / DEADLINE, 0, 1) * STORM_FRONT_SPAN;
+}
+export function stormGap(x, t) { return x - stormFrontX(t); }
+export function stormEta(x, t) {
+  const gap = stormGap(x, t);
+  return gap <= 0 ? 0 : gap / STORM_FRONT_SPEED;
 }
 
 // Daylight cools as the tide rises: warm noon to bruised storm dusk.
 export function daylightAt(t) {
   return 1 - 0.45 * clamp(t / DEADLINE, 0, 1);
+}
+
+export function stormFactor(x, t, mode = 'foot', trim = 1) {
+  if (x >= stormFrontX(t)) return 1;
+  if (mode !== 'cart') return 0.92;
+  const reef = clamp(trim, 0, 1);
+  return 0.92 - 0.24 * reef * reef;
 }

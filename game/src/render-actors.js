@@ -3,7 +3,7 @@
 // crabs, and the particle layer (footprints, wake, dust, splashes).
 
 import { w2sx, w2sy } from './camera.js';
-import { VILLAGES, LANDMARKS } from './world-data.js';
+import { VILLAGES, LANDMARKS, ROUTE } from './world-data.js';
 import { mulberry32, clamp } from './random.js';
 
 export function spawnParticle(S, kind, x, y, vx = 0, vy = 0) {
@@ -11,8 +11,8 @@ export function spawnParticle(S, kind, x, y, vx = 0, vy = 0) {
   const life = kind === 'print' ? 6 : kind === 'wake' ? 2.6 : 0.9;
   S.particles.push({
     kind, x, y, vx, vy, life, maxLife: life,
-    size: kind === 'dust' ? 5 + Math.random() * 7 : 3 + Math.random() * 4,
-    rot: Math.random() * Math.PI,
+    size: kind === 'dust' ? 5 + S.rng() * 7 : 3 + S.rng() * 4,
+    rot: S.rng() * Math.PI,
   });
 }
 
@@ -171,7 +171,7 @@ function drawCart(ctx, S) {
     drawFigure(ctx, sx - Math.cos(cart.angle) * 30 * s,
       sy - Math.sin(cart.angle) * 30 * s - 6 * s, s * 1.05,
       '#c75146', cart.angle, player.stepPhase, false, true);
-    ctx.font = '700 14px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
     const label = `YOU · SAIL-CART · ${Math.round(cart.speed)} u/s`;
     const w = ctx.measureText(label).width + 18;
     const lx = clamp(sx, 300 + w / 2, 980 - w / 2);
@@ -190,13 +190,14 @@ function drawCart(ctx, S) {
       ctx.setLineDash([9, 8]); ctx.lineDashOffset = -t * 34;
       ctx.beginPath(); ctx.ellipse(sx, sy + 8 * s, 76 * s, 42 * s, 0, 0, 7);
       ctx.stroke(); ctx.setLineDash([]);
-      ctx.font = '700 14px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(38,30,22,0.88)';
       const label = 'SAIL-CART — E to board';
       const w = ctx.measureText(label).width + 18;
-      ctx.fillRect(sx - w / 2, sy - 148 * s, w, 23);
+      const lx = clamp(sx, 290 + w / 2, 990 - w / 2);
+      ctx.fillRect(lx - w / 2, sy - 148 * s, w, 23);
       ctx.fillStyle = '#ffd166';
-      ctx.fillText(label, sx, sy - 148 * s + 16);
+      ctx.fillText(label, lx, sy - 148 * s + 16);
     }
   }
 }
@@ -207,10 +208,16 @@ function drawNpcs(ctx, S) {
   S.npcs.forEach((n, ni) => {
     const sx = w2sx(cam, n.x), sy = w2sy(cam, n.y);
     if (sx < -80 || sx > 1360 || sy < -90 || sy > 810) return;
-    const moving = n.wait <= 0;
+    const moving = n.wait <= 0 && !n.recipient;
+    const isCurrent = n.recipient && ROUTE[S.quest.idx] === n.village;
+    if (isCurrent) {
+      ctx.strokeStyle = `rgba(255,209,102,${0.65 + Math.sin(t * 5) * 0.3})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(sx, sy + 16, 30, 13, 0, 0, 7); ctx.stroke();
+    }
     drawFigure(ctx, sx, sy, cam.scale * 0.92, n.coat, n.face, n.phase, moving, false);
-    ctx.font = '600 13px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const w = ctx.measureText(n.name).width + 12;
+    ctx.font = '600 17px system-ui, sans-serif'; ctx.textAlign = 'center';
+    const w = ctx.measureText(n.recipient ? `✉ ${n.name}` : n.name).width + 12;
     // Clamp inside the clear centre and stagger heights by roster order
     // so clustered villagers' name labels never stack into one smear.
     const lx = clamp(sx, 285 + w / 2, 995 - w / 2);
@@ -222,11 +229,11 @@ function drawNpcs(ctx, S) {
     if (showLabel) {
       ctx.fillStyle = 'rgba(38,30,22,0.72)';
       ctx.fillRect(lx - w / 2, ly, w, 18);
-      ctx.fillStyle = n.recipient ? '#ffd166' : '#f4ead2';
+      ctx.fillStyle = isCurrent ? '#ffd166' : n.recipient ? '#cbbf9f' : '#f4ead2';
       ctx.fillText(n.recipient ? `✉ ${n.name}` : n.name, lx, ly + 13);
     }
     if (t < n.bubbleUntil && n.bubble) {
-      ctx.font = '600 14px system-ui, sans-serif';
+      ctx.font = '600 17px system-ui, sans-serif';
       const bw = ctx.measureText(n.bubble).width + 22;
       const bx = clamp(sx - bw / 2, 280, 1000 - bw), by = sy - 138 * cam.scale;
       ctx.fillStyle = 'rgba(255,250,238,0.96)';
@@ -318,12 +325,14 @@ function drawEdgeArrows(ctx, S) {
     ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(-12, -12);
     ctx.lineTo(-6, 0); ctx.lineTo(-12, 12); ctx.closePath(); ctx.fill();
     ctx.restore();
-    ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(38,30,22,0.85)';
     const w = ctx.measureText(label).width + 14;
-    ctx.fillRect(ex - w / 2, ey + 16, w, 19);
+    const lx = clamp(ex, 290 + w / 2, 990 - w / 2);
+    const ly = ey > 600 ? ey - 38 : ey + 16;
+    ctx.fillRect(lx - w / 2, ly, w, 19);
     ctx.fillStyle = '#fff7e0';
-    ctx.fillText(label, ex, ey + 30);
+    ctx.fillText(label, lx, ly + 14);
   };
   if (targetVillage != null) {
     const v = VILLAGES[targetVillage];
@@ -347,14 +356,15 @@ export function drawActors(ctx, S) {
     drawFigure(ctx, w2sx(S.cam, S.player.x), w2sy(S.cam, S.player.y),
       S.cam.scale * 1.08, '#c75146', S.player.face, S.player.stepPhase,
       S.player.moving, true);
-    ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '700 17px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(38,30,22,0.8)';
     const label = 'YOU · STORM RIDER';
     const w = ctx.measureText(label).width + 14;
     const sx = w2sx(S.cam, S.player.x), sy = w2sy(S.cam, S.player.y);
-    ctx.fillRect(sx - w / 2, sy - 66 * S.cam.scale, w, 19);
+    const lx = clamp(sx, 290 + w / 2, 990 - w / 2);
+    ctx.fillRect(lx - w / 2, sy - 66 * S.cam.scale, w, 19);
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(label, sx, sy - 66 * S.cam.scale + 14);
+    ctx.fillText(label, lx, sy - 66 * S.cam.scale + 14);
   }
   drawEdgeArrows(ctx, S);
 }

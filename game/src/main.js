@@ -1,14 +1,10 @@
-// SALTROAD RELAY — main loop and wiring. One state object, systems in
-// their own files: terrain, tide-weather, player, vehicle, quests,
-// npcs, inventory-market, audio, input, minimap, hud, render-*.
-// Static, offline, canvas 2D at 1280x720 logical resolution.
 
 import { VIEW_W, VIEW_H, DEADLINE, BEACON_SHELLS, PICKUP_SHELLS,
   WET_RATE_FOOT, WET_RATE_CART } from './config.js';
-import { VILLAGES, LANDMARKS, PICKUPS } from './world-data.js';
+import { VILLAGES, LANDMARKS, PICKUPS, ROUTE } from './world-data.js';
 import { terrainAt, isFlooded, nearestVillage } from './terrain.js';
-import { windAt, tideLevelAt, tideStageAt, stormFrontX } from './tide-weather.js';
-import { createPlayer, stepPlayer, strideBeat } from './player.js';
+import { windAt, tideLevelAt, tideStageAt, stormFrontX, stormFactor } from './tide-weather.js';
+import { createPlayer, stepPlayer, strideBeat, regenAboard } from './player.js';
 import { createCart, stepCart, alignmentOf, BOARD_RANGE } from './vehicle.js';
 import { createQuest, currentTarget, soakLetter, deliverLetter,
   checkEnd, winBonus } from './quests.js';
@@ -101,7 +97,7 @@ function syncDerived(S) {
   S.groundTerrain = terrainAt(px, py);
   S.groundFlooded = isFlooded(px, py, S.tideLevel);
   S.windAlign = alignmentOf(S.cart.angle, S.wind.dir);
-  S.stormNear = stormFrontX(S.t) > S.player.x - 900;
+  S.stormNear = S.player.x < stormFrontX(S.t);
 }
 
 function saveBest() {
@@ -131,9 +127,9 @@ function doBeacon(index) {
   const lm = LANDMARKS[index];
   S.beaconsLit.add(index);
   revealAt(S.fog, lm.x, lm.y, 1550);
-  earnShells(S.wallet, BEACON_SHELLS);
+  earnShells(S.wallet, BEACON_SHELLS); S.quest.score += 150;
   audio.beaconLight(); audio.coin();
-  toast(`◆ ${lm.name} beacon lit — map charted, +${BEACON_SHELLS} shells`);
+  toast(`◆ ${lm.name} beacon lit — map charted, +${BEACON_SHELLS} shells +150 score`);
 }
 
 function interact() {
@@ -161,36 +157,44 @@ function interact() {
     return;
   }
   const npc = S.npcs.find((n) => dist(p.x, p.y, n.x, n.y) < 120);
-  if (npc) { speak(npc, S.t); return; }
+  if (npc) {
+    const cur = target && npc.recipient && npc.village === target.villageIndex;
+    speak(npc, S.t, cur ? (S.stormNear ? 'Storm is on us — reef that sail, rider!'
+      : 'You carry my letter? Mind the wind on the pan.')
+      : npc.recipient ? (ROUTE.indexOf(npc.village) < S.quest.idx ? 'Seal held dry — thank you, rider.' : 'No letter for me yet — keep riding.') : undefined);
+    return; }
   toast('Nothing here — E boards, delivers, lights beacons');
 }
 
 function handleAction(action) {
+  if (action === 'mute') { toast(audio.setMuted(!audio.isMuted()) ? '♪ Sound muted' : '♪ Sound on'); return; }
   if (S.mode === 'title') { startRun(); return; }
   if (S.mode === 'win' || S.mode === 'lose') {
     if (action === 'restart' || action === 'confirm') restart();
     return;
   }
   switch (action) {
-    case 'interact': if (!S.mapOpen && !S.helpOpen && !S.paused) interact(); break;
+    case 'interact': if (!S.mapOpen && !S.helpOpen && !S.paused && S.t >= (S.repairUntil || 0)) interact(); break;
     case 'map': S.mapOpen = !S.mapOpen; break;
     case 'help': S.helpOpen = !S.helpOpen; break;
     case 'pause': S.paused = !S.paused; toast(S.paused ? 'Paused — P to ride on' : 'Riding on'); break;
     case 'close': S.mapOpen = false; S.helpOpen = false; S.paused = false; break;
     case 'restart': restart(); break;
-    case 'mute': toast(audio.setMuted(!audio.isMuted()) ? '♪ Sound muted' : '♪ Sound on'); break;
     case 'eat': {
-      if (S.mapOpen || S.helpOpen || S.paused) break;
+      if (S.mapOpen || S.helpOpen || S.paused || S.t < (S.repairUntil || 0)) break;
       const r = eatFood(S.wallet, S.player);
-      toast(r.why); if (r.ok) audio.coin();
-      break;
+      toast(r.why); if (r.ok) audio.coin(); break;
     }
     case 'buy-food': case 'repair': {
-      if (S.mapOpen || S.helpOpen || S.paused) break;
+      if (S.mapOpen || S.helpOpen || S.paused || S.t < (S.repairUntil || 0)) break;
       const near = nearestVillage(S.player.x, S.player.y);
+      if (S.player.aboard) { toast('Step off at the stall to trade'); break; }
       if (near.distance >= 300) { toast(`Market is at ${near.name} — ride there first`); break; }
-      const r = action === 'repair' && S.quest.done ? { ok: false, why: 'Relay complete — no more repairs' } : action === 'buy-food' ? buyFood(S.wallet) : repairCart(S.wallet, S.cart);
-      toast(r.why); if (r.ok) { audio.coin(); if (action === 'repair') S.t += 3; } // repair stop costs 3s, same as sim
+      if (action === 'repair' && dist(S.cart.x, S.cart.y,
+        VILLAGES[near.index].x, VILLAGES[near.index].y) >= 300) {
+        toast('Bring the cart to the stall to repair it'); break; }
+      const r = action === 'repair' && (S.quest.done || S.quest.idx >= 5) ? { ok: false, why: 'Last 2 letters — no more repairs' } : action === 'buy-food' ? buyFood(S.wallet) : repairCart(S.wallet, S.cart);
+      toast(r.why); if (r.ok) { audio.coin(); if (action === 'repair') { S.repairUntil = S.t + 1.5; S.cart.speed = 0; } }
       break;
     }
     default: break;
@@ -198,10 +202,9 @@ function handleAction(action) {
 }
 
 function handleClick(rawClick) {
-  // Undo poster-frame inset so clicks map to scene coordinates.
   const click = { x: (rawClick.x - 64) / 0.9, y: (rawClick.y - 36) / 0.9 };
   if (S.mode === 'title') { startRun(); return; }
-  if (S.mode !== 'play' || S.mapOpen || S.helpOpen || S.paused) return;
+  if (S.mode !== 'play' || S.mapOpen || S.helpOpen || S.paused || S.t < (S.repairUntil || 0)) return;
   if (click.x < 272 || click.x > 1008 || click.y < 68 || click.y > 640) return;
   const wx = s2wx(S.cam, click.x), wy = s2wy(S.cam, click.y);
   const target = currentTarget(S.quest);
@@ -220,13 +223,17 @@ function stepWorld(dt) {
   syncDerived(S);
   const held = input.held;
   const beforeX = S.player.x, beforeY = S.player.y;
-
-  if (S.player.aboard) {
-    const { terrain, flooded } = stepCart(S.cart, held, S.wind, S.tideLevel, dt);
+  const repairing = S.t < (S.repairUntil || 0);
+  if (repairing) { S.cart.speed = 0; S.player.vx = 0; S.player.vy = 0; }
+  else if (S.player.aboard) {
+    regenAboard(S.player, dt);
+    const { terrain, flooded } = stepCart(S.cart, held, S.wind, S.tideLevel, dt, stormFactor(S.cart.x, S.t, 'cart', S.cart.trim));
     S.player.x = S.cart.x; S.player.y = S.cart.y;
     S.player.face = S.cart.angle;
     if (terrain === 'channel' || flooded) {
       soakLetter(S.quest, WET_RATE_CART, dt);
+      if (S.rng() < dt * 3) audio.splash();
+      if (terrain === 'channel' && S.cart.speed > 60 && S.rng() < dt * 2) audio.thud();
       if (S.rng() < 0.5) {
         spawnParticle(S, 'wake',
           S.cart.x - Math.cos(S.cart.angle) * 46,
@@ -238,7 +245,6 @@ function stepWorld(dt) {
         S.cart.y - Math.sin(S.cart.angle) * 40,
         -Math.cos(S.cart.angle) * 46, -Math.sin(S.cart.angle) * 46);
     }
-    // Twin runner tracks scored into the pan behind the cart.
     if (S.cart.speed > 60 && S.rng() < 0.9) {
       const px = -Math.sin(S.cart.angle), py = Math.cos(S.cart.angle);
       for (const side of [-1, 1]) {
@@ -247,14 +253,14 @@ function stepWorld(dt) {
       }
     }
   } else {
-    const { terrain, flooded, sprinting } = stepPlayer(S.player, held, S.tideLevel, dt);
-    // Tow: on foot near the cart, it trails behind you on its rope, so
+    const footStorm = stormFactor(S.player.x, S.t, 'foot');
+    const { terrain, flooded, sprinting } = stepPlayer(S.player, held, S.tideLevel, dt, footStorm);
     // walking a causeway never strands the sail-cart at the last village.
     if (dist(S.player.x, S.player.y, S.cart.x, S.cart.y) < 170) {
       const tx = S.player.x - Math.cos(S.player.face) * 78;
       const ty = S.player.y - Math.sin(S.player.face) * 78;
-      S.cart.x += (tx - S.cart.x) * Math.min(1, dt * 3.2);
-      S.cart.y += (ty - S.cart.y) * Math.min(1, dt * 3.2);
+      S.cart.x += (tx - S.cart.x) * Math.min(1, dt * 3.2 * footStorm);
+      S.cart.y += (ty - S.cart.y) * Math.min(1, dt * 3.2 * footStorm);
       S.cart.angle = S.player.face; S.cart.speed = 0;
     }
     if (terrain === 'channel') soakLetter(S.quest, WET_RATE_FOOT, dt);
@@ -268,7 +274,6 @@ function stepWorld(dt) {
   }
   S.stats.distance += Math.hypot(S.player.x - beforeX, S.player.y - beforeY);
 
-  // Shell pickups.
   for (const p of S.pickups) {
     if (!p.taken && dist(S.player.x, S.player.y, p.x, p.y) < 58) {
       p.taken = true; S.pickupsFound += 1;
@@ -285,7 +290,6 @@ function stepWorld(dt) {
   stepParticles(S, dt);
   revealAt(S.fog, S.player.x, S.player.y, 760);
 
-  // Tide stage bells.
   const stage = tideStageAt(S.t);
   const stageIdx = [0, 0.25, 0.5, 0.75, 0.92].filter((a) => S.tideLevel >= a).length - 1;
   if (stageIdx > S.stageIdx) {
@@ -294,7 +298,6 @@ function stepWorld(dt) {
     toast(`🔔 ${stage.label} — ${Math.ceil(DEADLINE - S.t)}s to the bell`);
   }
 
-  // Camera: follow with lookahead toward travel/wind.
   const lookX = S.player.aboard ? Math.cos(S.cart.angle) * 130 : S.player.vx * 0.55;
   const lookY = S.player.aboard ? Math.sin(S.cart.angle) * 90 : S.player.vy * 0.55;
   const ease = 1 - Math.exp(-3.4 * dt);
@@ -318,7 +321,6 @@ function stepWorld(dt) {
 }
 
 function render() {
-  // Poster frame: solid margin border, scene inset uniformly.
   ctx.fillStyle = '#171208';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.save();
@@ -350,7 +352,6 @@ function render() {
   }
 }
 
-// Read-only state hook for headless playtests and review tooling.
 window.__saltroad = () => ({
   mode: S.mode, t: +S.t.toFixed(1), letter: S.quest.idx,
   score: S.quest.score, shells: S.wallet.shells,
@@ -360,7 +361,6 @@ window.__saltroad = () => ({
   beacons: S.beaconsLit.size,
 });
 
-// Shot staging: deterministic fixed-step simulation, then one frame.
 if (shotName) {
   S.mode = 'play';
   const script = stageShot(S, shotName, { toast, revealAt, syncDerived });
@@ -384,11 +384,14 @@ if (shotName) {
     for (const click of input.drainClicks()) handleClick(click);
     if (S.mode === 'play' && !S.mapOpen && !S.helpOpen && !S.paused) {
       stepWorld(dt);
-    } else if (S.mode === 'title') {
+    } else {
+      audio.updateWind(S.wind.strength, S.wind.gust, 0, 0.25);
+      if (S.mode === 'title') {
       S.t += dt * 0.25; // gentle ambient behind the title
       syncDerived(S);
       stepNpcs(S.npcs, S.t, dt, S.rng);
       stepParticles(S, dt);
+      }
     }
     render();
     requestAnimationFrame(frame);

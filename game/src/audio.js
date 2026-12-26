@@ -9,7 +9,7 @@ let windGain = null;
 let windFilter = null;
 let muted = false;
 
-export function audioStarted() { return !!ctx; }
+export function audioStarted() { return !!ctx && ctx.state === 'running'; }
 export function isMuted() { return muted; }
 
 export function startAudio() {
@@ -46,9 +46,9 @@ export function setMuted(value) {
 }
 
 // Called per frame: wind loudness/brightness follow strength and speed.
-export function updateWind(strength, gust, speed) {
+export function updateWind(strength, gust, speed, duck = 1) {
   if (!ctx || !windGain) return;
-  const target = 0.035 + strength * 0.075 + gust * 0.12 + Math.min(0.06, speed / 6000);
+  const target = (0.035 + strength * 0.075 + gust * 0.12 + Math.min(0.06, speed / 6000)) * duck;
   windGain.gain.setTargetAtTime(target, ctx.currentTime, 0.25);
   windFilter.frequency.setTargetAtTime(
     320 + strength * 420 + gust * 520, ctx.currentTime, 0.3);

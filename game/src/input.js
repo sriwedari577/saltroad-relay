@@ -7,7 +7,7 @@ export function createInput(canvas, onFirstInput) {
   const actions = [];
   const clicks = [];
   let started = false;
-  const first = () => { if (!started) { started = true; onFirstInput(); } };
+  const first = () => { if (!started) { started = true; onFirstInput(); return true; } return false; };
 
   const KEYMAP = {
     KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
@@ -22,7 +22,7 @@ export function createInput(canvas, onFirstInput) {
   };
 
   window.addEventListener('keydown', (e) => {
-    first();
+    if (first()) return; // starting key is swallowed, not also an action
     if (KEYMAP[e.code]) { held[KEYMAP[e.code]] = true; e.preventDefault(); }
     else if (ACTIONS[e.code] && !e.repeat) {
       actions.push(ACTIONS[e.code]);
@@ -36,7 +36,7 @@ export function createInput(canvas, onFirstInput) {
     for (const k of Object.keys(held)) held[k] = false;
   });
   canvas.addEventListener('pointerdown', (e) => {
-    first();
+    if (first()) return; // starting click only starts
     const rect = canvas.getBoundingClientRect();
     clicks.push({
       x: (e.clientX - rect.left) * (canvas.width / rect.width),

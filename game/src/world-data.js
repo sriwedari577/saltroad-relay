@@ -144,3 +144,7 @@ export function routeLegs() {
   }
   return legs;
 }
+// Dijkstra projection estimator: approach weighted 1.5 (terrain vs plank speed)
+const PLEN=c=>{let s=0;for(let i=1;i<c.points.length;i++)s+=Math.hypot(c.points[i][0]-c.points[i-1][0],c.points[i][1]-c.points[i-1][1]);return s};
+const DIST9=(()=>{const D=Array.from({length:9},(_,i)=>Array.from({length:9},(_,j)=>i===j?0:1e18));for(const c of CAUSEWAYS){D[c.a][c.b]=D[c.b][c.a]=PLEN(c)}for(let k=0;k<9;k++)for(let i=0;i<9;i++)for(let j=0;j<9;j++)D[i][j]=Math.min(D[i][j],D[i][k]+D[k][j]);return D})();
+export function plankDistance(x,y,target){let best=1e18;for(const c of CAUSEWAYS){let along=0;const total=PLEN(c);for(let i=1;i<c.points.length;i++){const [ax,ay]=c.points[i-1],[bx,by]=c.points[i];const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy||1;let t=((x-ax)*dx+(y-ay)*dy)/L2;t=Math.max(0,Math.min(1,t));const px=ax+dx*t,py=ay+dy*t,seg=Math.sqrt(L2);const cand=1.5*Math.hypot(x-px,y-py)+Math.min(along+seg*t+DIST9[c.a][target],total-(along+seg*t)+DIST9[c.b][target]);if(cand<best)best=cand;along+=seg}}return Math.max(0,best-330)}
