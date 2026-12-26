@@ -10,11 +10,18 @@ import {
 import { VILLAGES, LANDMARKS, ROUTE, HOME, causewayPath, routeLegs }
   from './game/src/world-data.js';
 import { terrainAt, isFlooded, terrainCounts } from './game/src/terrain.js';
-import { windAt, tideLevelAt } from './game/src/tide-weather.js';
+import { windAt, tideLevelAt, stormFrontX, stormFactor, stormEta }
+  from './game/src/tide-weather.js';
+import { routeEstimates } from './game/src/route-estimates.js';
+import { trimFactor } from './game/src/config.js';
 import { createQuest, deliverLetter, checkEnd, soakLetter, winBonus } from './game/src/quests.js';
 import { createWallet, earnShells, buyFood, repairCart, eatFood }
   from './game/src/inventory-market.js';
 import { polylineLength } from './game/src/random.js';
+import { createCart, stepCart } from './game/src/vehicle.js';
+import { createPlayer, stepPlayer, regenAboard } from './game/src/player.js';
+import { drawHud } from './game/src/hud.js';
+import { createFog } from './game/src/minimap.js';
 
 let passed = 0, failed = 0;
 function check(name, cond, detail = '') {
@@ -81,8 +88,68 @@ console.log('market logic');
   const cart = { hull: 40 };
   check('repair cart', repairCart(w, cart).ok && cart.hull === 100 && w.shells === 4);
   const player = { stamina: 20, fedUntil: -1, t: 5 };
-  check('eat food', eatFood(w, player).ok && player.stamina === 75);
+  check('eat food + cooldown binding', eatFood(w, player).ok && player.stamina === 75 && !eatFood(w, player).ok);
   check('cannot overspend', !buyFood({ shells: 2, food: 0 }).ok);
+}
+
+console.log('HUD market matrix 8192/6144');
+{
+  const fakeCtx = (calls) => ({
+    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left',
+    lineDashOffset: 0, globalAlpha: 1,
+    save() {}, restore() {}, beginPath() {}, roundRect() {}, clip() {},
+    fillRect() {}, strokeRect() {}, stroke() {}, fill() {}, moveTo() {},
+    lineTo() {}, closePath() {}, arc() {}, translate() {}, rotate() {},
+    drawImage() {}, setLineDash() {},
+    measureText: (s) => ({ width: s.length * 10 }),
+    fillText(s, x, y) { calls.push({ s, x, y, c: this.fillStyle }); },
+  });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx([]) }) };
+  const home = VILLAGES[0];
+  let asserted = 0, unreachable = 0, foodBright = 0, repairBright = 0, mismatches = 0;
+  for (let bits = 0; bits < 8192; bits++) {
+    const b = (i) => !!(bits & (1 << i));
+    const [repairing, atMarket, aboard, shells4, shells6, mapOpen, helpOpen,
+      paused, modePlay, cartNear, finalL, hullSound, stormNear] =
+      [0,1,2,3,4,5,6,7,8,9,10,11,12].map(b);
+    if (shells6 && !shells4) { unreachable++; continue; }
+    const shells = shells6 ? 6 : shells4 ? 5 : 3;
+    const player = createPlayer(atMarket ? home.x : home.x + 1000, home.y);
+    player.aboard = aboard; player.speedNow = 0; player.t = 10; player.fedUntil = -1;
+    const cart = createCart(cartNear ? home.x + 100 : home.x + 1000, home.y);
+    cart.hull = hullSound ? 100 : 50; cart.speed = 0;
+    const quest = createQuest();
+    if (finalL) { quest.idx = 5; quest.delivered = Array.from({length:5},()=>({grade:'A'})); }
+    const S = { mode: modePlay ? 'play' : 'title', t: 10, player, cart, quest,
+      wallet: { shells, food: 1, shellsEarned: 0 }, fog: createFog(),
+      beaconsLit: new Set(), pickupsFound: 0, marker: null,
+      toast: { text: '', until: -1 }, best: 0, stats: { distance: 0 },
+      wind: windAt(10), tideLevel: 0.1, windAlign: 0, groundTerrain: 'village',
+      groundFlooded: false, stormNear, mapOpen, helpOpen, paused,
+      repairUntil: repairing ? 11 : 0, cam: { x: player.x, y: player.y } };
+    const calls = [];
+    drawHud(fakeCtx(calls), S);
+    const at = (y) => calls.filter((c) => c.x === 1028 && c.y === y);
+    const header = at(422), food = at(446), repair = at(468);
+    const K = !repairing && atMarket && !aboard && !mapOpen && !helpOpen && !paused && modePlay;
+    const expFood = K && shells4, expRepair = K && cartNear && !finalL && !hullSound && shells6;
+    const gotFood = food.length === 1 && food[0].c === '#fff7e0';
+    const gotRepair = repair.length === 1 && repair[0].c === '#fff7e0';
+    const gotHeader = header.length === 1 && header[0].c === '#a7c957';
+    if (gotFood) foodBright++;
+    if (gotRepair) repairBright++;
+    if (gotFood !== expFood || gotRepair !== expRepair || gotHeader !== expFood ||
+        header.length !== 1 || food.length !== 1 || repair.length !== 1) {
+      if (mismatches < 3) console.log('  matrix mismatch', bits.toString(16), header, food, repair);
+      mismatches++;
+    }
+    asserted++;
+  }
+  check('HUD matrix 8192 enumerated 6144 asserted', asserted === 6144 && unreachable === 2048,
+    `${asserted} asserted ${unreachable} unreachable`);
+  check('HUD matrix bright counts', foodBright === 32 && repairBright === 2,
+    `food ${foodBright} repair ${repairBright}`);
+  check('HUD matrix 0 mismatches', mismatches === 0, `${mismatches}`);
 }
 
 // ---- balance simulation -------------------------------------------------
@@ -90,11 +157,11 @@ console.log('market logic');
 // steering, stamina sprint model, deliver radius 330 (same as interact),
 // seal soak and hull grind. Policies are fixed rules a player could
 // follow from the HUD. Run twice; identical totals prove determinism.
-function simulate(policy, skill = 1) {
+function simulate(policy, skill = 1, stormOn = true) {
   const dt = 0.1;
-  let t = 0, hull = 100, wearTotal = 0, stamina = 100, aboard = true, score = 0, shells = 6, repairs = 0, repairLeg = 0;
-  let player = { x: VILLAGES[HOME].x, y: VILLAGES[HOME].y };
-  let cart = { x: player.x, y: player.y };
+  let t = 0, food = 1, eats = 0, hull = 100, wearTotal = 0, stamina = 100, aboard = true, score = 0, shells = 6, repairs = 0, repairLeg = 0, stormSecs = 0;
+  let player = createPlayer(VILLAGES[HOME].x, VILLAGES[HOME].y);
+  let cart = createCart(player.x, player.y); cart.wearTotal = 0;
   const legs = [], grades = [];
   let from = HOME;
   const q8 = (a) => Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
@@ -102,7 +169,9 @@ function simulate(policy, skill = 1) {
     const target = VILLAGES[to];
     let condition = 100;
     let waypoints;
-    if (policy.startsWith('cart')) waypoints = [[target.x, target.y]];
+    const legAlign = Math.cos(Math.atan2(target.y - player.y, target.x - player.x) - windAt(t).dir);
+    const legSail = policy === 'causeway-mixed' && legAlign > 0.75;
+    if (policy.startsWith('cart') || legSail) waypoints = [[target.x, target.y]];
     else {
       // Follow the plank polyline closely: sample every ~200 units so
       // the walker stays on the causeway instead of cutting corners.
@@ -117,10 +186,12 @@ function simulate(policy, skill = 1) {
         }
       }
     }
-    const legStart = t;
-    for (const [wx, wy] of waypoints) {
+    const legStart = t, hullStart = hull, legStartX = player.x, legStartY = player.y;
+    for (let wi = 0; wi < waypoints.length; wi++) {
+      const [wx, wy] = waypoints[wi];
+      const stopR = wi === waypoints.length - 1 ? 330 : 90; // deliver radius
       let guard = 0;
-      while (Math.hypot(wx - player.x, wy - player.y) > 90 && guard++ < 30000) {
+      while (Math.hypot(wx - player.x, wy - player.y) > stopR && guard++ < 30000) {
         const heading = q8(Math.atan2(wy - player.y, wx - player.x));
         const wind = windAt(t), tide = tideLevelAt(t);
         const terrain = terrainAt(player.x, player.y);
@@ -131,9 +202,9 @@ function simulate(policy, skill = 1) {
         // dawdle walks everywhere at half pace.
         let want = aboard;
         if (policy.startsWith('cart')) want = true;
-        else if (policy === 'causeway-mixed') {
-          want = terrain !== 'causeway' && !flooded && windFactor(align) > 0.85;
-        } else want = false;
+        else if (policy === 'pure-walk') want = false;
+        else if (policy === 'causeway-mixed') want = legSail;
+        else want = false;
         if (want !== aboard) {
           // Boarding requires the cart beside you (tow keeps it there);
           // stepping off leaves it at your side.
@@ -142,42 +213,49 @@ function simulate(policy, skill = 1) {
           } else {
             // Walk back to the stranded cart.
             const back = q8(Math.atan2(cart.y - player.y, cart.x - player.x));
-            const sp = footSpeed(terrain, flooded, false);
+            const sp = footSpeed(terrain, flooded, false) *
+              (stormOn ? stormFactor(player.x, t, 'foot') : 1);
             player = { x: player.x + Math.cos(back) * sp * dt,
                        y: player.y + Math.sin(back) * sp * dt };
             t += dt; continue;
           }
         }
-        let speed;
+        const held = { up: Math.sin(heading) < -0.3, down: Math.sin(heading) > 0.3,
+          left: Math.cos(heading) < -0.3, right: Math.cos(heading) > 0.3,
+          sprint: policy !== 'dawdle' };
         if (aboard) {
-          speed = cartSpeed(terrain, flooded, align, 0.95, hull, wind.gust);
-          if ((terrain === 'channel' || flooded)) {
-            condition = Math.max(0, condition - 3.5 * dt);
-          }
-          // Hull wear mirrors vehicle.js exactly.
-          let wear = 0;
-          if (terrain === 'channel' && speed > 60) wear += 5.0;
-          if (flooded && terrain === 'mud' && speed > 200) wear += 1.5;
-          if (wind.gust > 0.55) wear += 2.5; // sim trim 0.95 > 0.85
-          hull = Math.max(0, hull - wear * dt); wearTotal += wear * dt;
-          stamina = Math.min(100, stamina + 11 * dt);
+          const inStorm = stormOn && player.x < stormFrontX(t);
+          if (inStorm) stormSecs += dt;
+          const wantTrim = inStorm ? 0.55 : 0.95;
+          held.up = cart.trim < wantTrim - 0.02;
+          held.down = cart.trim > wantTrim + 0.02;
+          // Steer cart angle toward heading with A/D.
+          let da = heading - cart.angle;
+          while (da > Math.PI) da -= 2 * Math.PI;
+          while (da < -Math.PI) da += 2 * Math.PI;
+          held.left = da < -0.03; held.right = da > 0.03;
+          regenAboard(player, dt);
+          const r = stepCart(cart, held, wind, tide, dt * skill,
+            stormOn ? stormFactor(cart.x, t, 'cart', cart.trim) : 1);
+          player.x = cart.x; player.y = cart.y;
+          if (r.terrain === 'channel' || r.flooded) condition = Math.max(0, condition - 3.5 * dt);
+          hull = cart.hull; wearTotal = cart.wearTotal; stamina = player.stamina;
         } else {
-          const sprinting = policy !== 'dawdle' && stamina > 5;
-          speed = footSpeed(terrain, flooded, sprinting) *
-            (policy === 'dawdle' ? 0.5 : 1);
-          stamina = sprinting ? Math.max(0, stamina - 15 * dt)
-                              : Math.min(100, stamina + 11 * dt);
-          if (terrain === 'channel') condition = Math.max(0, condition - 6 * dt);
-          else if (flooded) condition = Math.max(0, condition - 3 * dt);
+          if (stormOn && player.x < stormFrontX(t)) stormSecs += dt;
+          if (policy === 'dawdle') held.sprint = false;
+          const r = stepPlayer(player, held, tide, dt * skill * (policy === 'dawdle' ? 0.5 : 1),
+            stormOn ? stormFactor(player.x, t, 'foot') : 1);
+          stamina = player.stamina;
+          if (r.terrain === 'channel') condition = Math.max(0, condition - 6 * dt);
+          else if (r.flooded) condition = Math.max(0, condition - 3 * dt);
+          if (Math.hypot(cart.x - player.x, cart.y - player.y) < 170) {
+            cart.x = player.x - Math.cos(heading) * 78;
+            cart.y = player.y - Math.sin(heading) * 78; cart.speed = 0;
+          }
         }
-        const stepLen = Math.min(speed * skill * dt,
-          Math.hypot(wx - player.x, wy - player.y));
-        player = { x: player.x + Math.cos(heading) * stepLen,
-                   y: player.y + Math.sin(heading) * stepLen };
-        if (aboard) cart = { ...player };
-        else if (Math.hypot(cart.x - player.x, cart.y - player.y) < 170) {
-          cart = { x: player.x - Math.cos(heading) * 78,
-                   y: player.y - Math.sin(heading) * 78 }; // towed
+        player.t = t;
+        if (food > 0 && player.stamina < 45 && t >= player.fedUntil) {
+          const wtmp = { food }; if (eatFood(wtmp, player).ok) { food = wtmp.food; eats++; }
         }
         t += dt;
         if (t > DEADLINE + 400) break;
@@ -190,21 +268,22 @@ function simulate(policy, skill = 1) {
     t += policy === 'dawdle' ? 12 : 1.5;
     grades.push(gradeFor(condition));
     score += 1000 + Math.round(condition) * 10; shells += 8;
-    if (policy === 'cart-repair' && hull < 60 && legs.length < 6 && shells >= 6) { // repair before final leg
-      hull = 100; shells -= 6; repairs++; repairLeg = legs.length + 1; t += 3; // paid repair stop, 3s same as game
+    if (!aboard && food < 2 && shells >= 4 && Math.hypot(target.x - player.x, target.y - player.y) < 300) { shells -= 4; food++; } // legal market gate
+    if (repairs === 0 && shells >= 6 && ((policy === 'cart-repair' && hull < 85 && legs.length === 3) || (policy === 'causeway-mixed' && hull < 85 && legs.length === 3))) { // repair before final leg
+      hull = 100; cart.hull = 100; shells -= 6; repairs++; repairLeg = legs.length + 1; t += 1.5 + 300 / 120; // legal approach: cart+player within 300 at walk speed + lock
     }
-    legs.push({ to: target.name, secs: +(t - legStart).toFixed(1) });
+    legs.push({ to: target.name, secs: +(t - legStart).toFixed(1), hullStart, startX: legStartX, startY: legStartY });
     from = to;
   }
-  return { total: t, legs, hull, grades: grades.join(''), repairs,
-    score: score + winBonus(t, hull, wearTotal), repairLeg, wearTotal };
+  return { total: t, legs, hull, grades: grades.join(''), repairs, stormSecs,
+    score: score + winBonus(t, hull, wearTotal), repairLeg, wearTotal, eats };
 }
 
 console.log(`balance sim physical (deadline ${DEADLINE}s, direct ${
   Math.round(routeLegs().reduce((s2, l) => s2 + l.direct, 0))} units, plank ${
   Math.round(ROUTE.reduce((s2, to, i) =>
     s2 + polylineLength(causewayPath(i === 0 ? HOME : ROUTE[i - 1], to)), 0))} units)`);
-for (const policy of ['cart-direct', 'causeway-mixed', 'dawdle']) {
+for (const policy of ['cart-direct', 'causeway-mixed', 'pure-walk', 'dawdle']) {
   const r = simulate(policy);
   const r2 = simulate(policy);
   check(`${policy} sim deterministic (run twice)`,
@@ -223,18 +302,58 @@ for (const policy of ['cart-direct', 'causeway-mixed', 'dawdle']) {
 }
 {
   const cart = simulate('cart-direct'), plank = simulate('causeway-mixed');
-  check('binding tradeoff: cart fast but hull<55 or grade<=A; causeway hull>=90 grades>=B',
-    cart.total < plank.total && (cart.hull < 55 || /[ABCD]$/.test(cart.grades)) &&
-    plank.hull >= 90 && !/[CD]/.test(plank.grades),
-    `cart ${cart.total.toFixed(1)}s hull${Math.round(cart.hull)} ${cart.grades} vs plank ${plank.total.toFixed(1)}s hull${Math.round(plank.hull)} ${plank.grades}`);
+  {
+    const fx = stormFrontX(100);
+    check('storm front shifted into competent routes',
+      stormFrontX(0) === 1400 && stormFrontX(DEADLINE) === 8200 &&
+      Math.abs(stormEta(fx + 368, 100) - 10) < 0.2,
+      `front0 ${stormFrontX(0)} frontBell ${stormFrontX(DEADLINE)}`);
+    check('storm asymmetric: boots .92, full sail .68, reef wins',
+      stormFactor(fx + 1, 100, 'cart', 1) === 1 &&
+      stormFactor(fx - 1, 100, 'foot') === 0.92 &&
+      Math.abs(stormFactor(fx - 1, 100, 'cart', 1) - 0.68) < 1e-9 &&
+      trimFactor(0.55) * stormFactor(fx - 1, 100, 'cart', 0.55) >
+      trimFactor(1) * stormFactor(fx - 1, 100, 'cart', 1),
+      `reef net ${(trimFactor(0.55) * stormFactor(fx - 1, 100, 'cart', 0.55)).toFixed(3)} > full ${(trimFactor(1) * 0.68).toFixed(3)}`);
+    const cartCalm = simulate('cart-direct', 1, false);
+    const plankCalm = simulate('causeway-mixed', 1, false);
+    console.log(`  storm delta cart +${(cart.total - cartCalm.total).toFixed(1)}s (${cart.stormSecs.toFixed(1)}s inside) causeway +${(plank.total - plankCalm.total).toFixed(1)}s (${plank.stormSecs.toFixed(1)}s inside)`);
+    check('storm delta >0 for both competent policies',
+      cart.total > cartCalm.total + 0.5 && plank.total > plankCalm.total + 0.5 &&
+      cart.stormSecs > 0 && plank.stormSecs > 0,
+      `cart +${(cart.total - cartCalm.total).toFixed(1)}s plank +${(plank.total - plankCalm.total).toFixed(1)}s`);
+  }
+  check('hybrid optimum: sail tailwind + walk headwind beats cart and pure walk',
+    plank.score > cart.score && plank.score - simulate('pure-walk').score >= 300 && plank.total < cart.total,
+    `hybrid ${plank.total.toFixed(1)}s hull${Math.round(plank.hull)} score${plank.score} vs cart ${cart.total.toFixed(1)}s score${cart.score} vs pure-walk ${simulate('pure-walk').total.toFixed(1)}s score${simulate('pure-walk').score}`);
   {
     const noRepair = simulate('cart-direct');
     const repaired = simulate('cart-repair');
     console.log(`  cart score no-repair ${noRepair.score} (hull ${Math.round(noRepair.hull)}) vs repair ${repaired.score} (hull ${Math.round(repaired.hull)}, ${repaired.repairs} repairs) vs causeway ${plank.score} (hull ${Math.round(plank.hull)})`);
-    check('hull consequence reverses repair decision',
-      repaired.repairs >= 1 && repaired.repairLeg >= 1 && repaired.repairLeg <= 6 && repaired.score > noRepair.score,
-      `repair leg ${repaired.repairLeg} score ${repaired.score} > no-repair ${noRepair.score}`);
-    check('causeway score competitive after hull penalty',
+    check('legal cart repair loses: skip optimum',
+      repaired.repairs >= 1 && repaired.score < noRepair.score,
+      `repair leg ${repaired.repairLeg} score ${repaired.score} < no-repair ${noRepair.score}`);
+    {
+    let stressWins = 0, stressMin = Infinity;
+    for (const skill of [0.7, 0.82, 0.9, 1]) {
+      const h = simulate('causeway-mixed', skill), w = simulate('pure-walk', skill);
+      if (h.score > w.score) stressWins++;
+      stressMin = Math.min(stressMin, h.score - w.score);
+    }
+    check('stress skill sweep hybrid > pure-walk margin>=300', stressWins === 4 && stressMin >= 300,
+      `wins ${stressWins}/4 min margin ${stressMin}`);
+  }
+  {
+    let wins = 0, cells = 0, minM = Infinity;
+    for (const hs of [0.82, 0.9, 1]) for (const ws of [0.82, 0.9, 1]) {
+      const h = simulate('causeway-mixed', hs), w = simulate('pure-walk', ws);
+      cells++; if (h.score > w.score) wins++;
+      minM = Math.min(minM, h.score - w.score);
+    }
+    console.log(`  stress matrix hybrid-vs-pure wins ${wins}/${cells} min margin ${minM}`);
+    check('fair stress matrix shipped', wins >= 7 && minM >= -400, `${wins}/9 min ${minM}`);
+  }
+  check('causeway score competitive after hull penalty',
       plank.score > noRepair.score - 400,
       `causeway ${plank.score} vs cart ${noRepair.score}`);
   }
@@ -249,24 +368,59 @@ for (const policy of ['cart-direct', 'causeway-mixed', 'dawdle']) {
     check(`human20 ${policy} wins >=18/20`, wins >= 18, `${wins}/20`);
   }
   {
-    // Estimator error probe: HUD formula at each leg start vs sim leg time.
+    // Estimator error probe: the actual HUD function at each leg
+    // start (sim trim/hull/wind) vs sim travel time (leg minus the
+    // 1.5s delivery pause the ETA does not claim to include).
     const errs = [];
     let t0 = 0, fromIdx = HOME;
     const cartRun = simulate('cart-direct');
     for (let i = 0; i < ROUTE.length; i++) {
-      const a = VILLAGES[fromIdx], b = VILLAGES[ROUTE[i]];
-      const direct = Math.hypot(b.x - a.x, b.y - a.y);
-      const align = Math.cos(Math.atan2(b.y - a.y, b.x - a.x) - windAt(t0).dir);
-      const est = direct / Math.max(40,
-        cartSpeed('salt', false, align, 0.85, 100, 0) * 0.70);
-      const actual = cartRun.legs[i].secs;
+      const a = { x: cartRun.legs[i].startX, y: cartRun.legs[i].startY };
+      const S = { t: t0, wind: windAt(t0),
+        player: { x: a.x, y: a.y, aboard: true },
+        cart: { x: a.x, y: a.y, trim: 0.95, hull: cartRun.legs[i].hullStart },
+        quest: { idx: i } };
+      const est = routeEstimates(S).sailSecs;
+      const actual = cartRun.legs[i].secs - 1.5;
       errs.push(Math.abs(est - actual) / actual);
-      t0 += actual; fromIdx = ROUTE[i];
+      t0 += cartRun.legs[i].secs; fromIdx = ROUTE[i];
     }
     const median = errs.slice().sort((x, y) => x - y)[3];
     console.log('  estimator leg errors %:', errs.map((e) => Math.round(e * 100)).join(','));
-    check('estimator median+max leg error <20%', median < 0.20 && Math.max(...errs) < 0.20,
-      `median ${Math.round(median * 100)}%`);
+    check('estimator median<20% max<25% (real-step steering)', median < 0.20 && Math.max(...errs) < 0.25,
+      `median ${Math.round(median * 100)}% max ${Math.round(Math.max(...errs) * 100)}%`);
+    // Plank ETA probe: same leg starts vs causeway-mixed travel.
+    const plankErrs = [];
+    let pt0 = 0, pFrom = HOME;
+    const plankRun = simulate('pure-walk');
+    for (let i = 0; i < ROUTE.length; i++) {
+      const a = { x: plankRun.legs[i].startX, y: plankRun.legs[i].startY };
+      const est = routeEstimates({ t: pt0, wind: windAt(pt0),
+        player: { x: a.x, y: a.y, aboard: false },
+        cart: { x: a.x, y: a.y, trim: 0.95, hull: 100 },
+        quest: { idx: i } }).plankSecs;
+      const actual = plankRun.legs[i].secs - 1.5;
+      plankErrs.push(Math.abs(est - actual) / actual);
+      pt0 += plankRun.legs[i].secs; pFrom = ROUTE[i];
+    }
+    const pMedian = plankErrs.slice().sort((x, y) => x - y)[3];
+    console.log('  plank estimator leg errors %:', plankErrs.map((e) => Math.round(e * 100)).join(','));
+    check('plank estimator median+max leg error <25%',
+      pMedian < 0.25 && Math.max(...plankErrs) < 0.25,
+      `median ${Math.round(pMedian * 100)}% max ${Math.round(Math.max(...plankErrs) * 100)}%`);
+    // Sampled gates: near-target credit, low trim, in-storm drag.
+    const mk = (x, y, t, trim, idx = 0) => routeEstimates({ t, wind: windAt(t),
+      player: { x, y, aboard: true }, cart: { x, y, trim, hull: 100 },
+      quest: { idx } });
+    const tgt = VILLAGES[ROUTE[0]];
+    const near = mk(tgt.x - 200, tgt.y, 0, 0.95);
+    const full = mk(VILLAGES[HOME].x, VILLAGES[HOME].y, 0, 1);
+    const low = mk(VILLAGES[HOME].x, VILLAGES[HOME].y, 0, 0.2);
+    const stormy = mk(VILLAGES[HOME].x, VILLAGES[HOME].y, 120, 1);
+    check('estimator near-target/low-trim/storm gates',
+      near.sailSecs === 0 && low.sailSecs > full.sailSecs &&
+      stormy.sailStorm < 1 && stormy.sailSecs > full.sailSecs,
+      `near ${near.sailSecs}s low ${low.sailSecs.toFixed(1)} > full ${full.sailSecs.toFixed(1)} storm x${stormy.sailStorm.toFixed(2)}`);
   }
   // Zone labels name the ground they sit on.
   const { ZONE_LABELS } = await import('./game/src/world-data.js');

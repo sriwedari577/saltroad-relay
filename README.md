@@ -9,7 +9,7 @@ rider: nine stilt villages sit on a white pan that floods twice a day, a storm
 is walking in from the west, and seven sealed warnings must land before the
 tide bell rings (3:05).
 
-**FULL TRIM, DRY SALT, SOUND HULL: DOWNWIND 3.2x WALKING · UPWIND 0.8x — WALK THE CAUSEWAY**
+**CALM AIR, FULL TRIM, DRY SALT, SOUND HULL: DOWNWIND 3.2x WALKING · UPWIND 0.8x — WALK THE CAUSEWAY**
 
 ## The pan
 
@@ -21,14 +21,19 @@ tide bell rings (3:05).
 - **12 landmarks** — Listening Tower, Salt Pyramid of Vey, Wreck of the
   Amaranth, Heron Arch, Lantern Stair, Crane of Nine Ropes, Glass Obelisk,
   Windmill of Teeth, Ribgate, Drowned Chapel, Mirror Stone, Bell Frame.
-  Six carry beacons: light one (E) to chart the map around it.
+  Six carry beacons: light one (E) to chart the map around it, +150 score
+  and +5 shells each — near beacons pay for their detour, far ones do not.
 - **Terrain is the route choice**: plank causeways are fastest on foot,
   mudflat sinks boots (0.55x) but the sail-cart glides (1.38x), shallow
   channels wade at 0.45x, and the rising tide floods low ground first —
   channels, then mudflat, then salt. Planks stay dry to the bell.
-- **Sail-cart**: board/leave anywhere (E), steer A/D, trim W/S. Wind veers
-  during the run, gusts strain a full sail, channels grind the hull.
-  Shells from deliveries, beacons and pickups buy food and repairs.
+- **Sail-cart**: board near cart, leave anywhere (E), steer A/D, trim W/S. Wind veers
+  during the run, gusts strain a full sail, channels grind the hull. The
+  storm front walks in from the west: behind it boots keep x0.92 but a
+  full sail is dragged to x0.68 — reef (S) toward 55% trim, or walk.
+  Shells from deliveries, beacons and pickups buy food and repairs
+  (1.5s stop at the stall, cart present). Finish score pays time and
+  remaining hull, minus cumulative wear repair cannot erase.
 
 ## Controls
 
@@ -51,7 +56,7 @@ wind bed, tide bell, delivery chime, sail flap — no audio files.
 
 ```sh
 node serve.ts            # http://localhost:8080
-node selftest.mjs        # logic + balance simulation (both route policies)
+node selftest.mjs        # logic + balance simulation (all route policies)
 node main.ts             # hand-in: copies game/ + screenshots/, writes dossier
 ```
 
@@ -59,4 +64,4 @@ Plain HTML/CSS/ES modules, canvas 2D at 1280x720, no build step, no
 network, no external assets. One file per system under `game/src/`
 (config, world-data, terrain, tide-weather, player, vehicle, quests,
 npcs, inventory-market, audio, input, camera, random, minimap, hud,
-render-world, render-actors, render-places, shots, main).
+route-estimates, render-world, render-actors, render-places, shots, main).
